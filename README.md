@@ -19,7 +19,7 @@ The consumers test calls the start functions of two independently linked
 shared libraries. Hints uses C and Palette uses the C++ helpers. Both receive
 the same query function from the host. The host simulates input and checks
 external state. The contracts test exercises the service directly.
-Only the host links n2service. Consumers need only n2sdk.
+Only the provider and direct test host link n2service. Consumers need only n2sdk.
 
 ## ABI v1
 
@@ -28,7 +28,7 @@ Only the host links n2service. Consumers need only n2sdk.
 - Serialize calls on one host thread. Initialize each owner to zero. Attach
   all pages at once. Failure leaves the owner and live registry unchanged.
 - IDs use 1–64 bytes from [a-z0-9._-]. Mods are unique globally, pages within
-  mods and controls within pages. Views use lexical ID order. Supply valid
+  mods and controls within pages. Views preserve descriptor order. Supply valid
   NUL-terminated strings. Titles, labels and options take 1–256 bytes each.
   Callers provide UTF-8. Encoding is unchecked.
 - Use 1–64 pages and 1–128 controls per page. Toggles accept 0/1, buttons
@@ -77,3 +77,72 @@ for the process lifetime. Never depend on detach notifications for UI work.
    create/destroy counts, no duplicate rows, no stale callbacks and unchanged
    stock navigation after disabling. Fail closed on unknown builds. Keep
    evidence private. Consider tabs and extending other menus only after this.
+
+## Dynamic lifecycle in the synthetic host
+
+The dynamic_host executable accepts a scenario and trusted module paths from
+CTest. It loads them directly with dlopen (local scope) or LoadLibraryA
+(ASCII test paths on Windows). It discovers exports after the scan. It has
+no link-time dependency on the modules. This simulates a future loader phase.
+The existing loader does not call these exports. No work runs in DllMain.
+
+1. Require exactly one module exporting n2_provider_query (N2Query).
+   Resolve n2_ready_v1 and n2_shutdown_v1 (N2Phase). Call ready once,
+   then check the query result, table version, size and function pointers.
+   Readiness means the registry accepts registrations. No UI is implied.
+2. Call each opt-in n2_start_v1 (N2Start) in scan order with a fresh zero
+   handle. Each consumer owns its mod ID, callback code and static state.
+   Successful start transfers responsibility for detaching that registration
+   to the host. Failed starts must leave no live registration. These examples
+   have no threads or external resources requiring a separate stop callback.
+3. Stop input, detach in reverse start order, then release each consumer.
+   If detach fails, keep its code loaded. Shutdown refuses live registrations.
+   After successful shutdown discard all API pointers and release the provider
+   last. A closed provider cannot restart. Never persist handles across loads.
+
+The x64 ABI uses C linkage, default packing and the platform C calling
+convention (__cdecl on Windows x64). Keep the original v1 table unchanged.
+The synthetic event bridge and state probes are test-only. The production
+scenario checks the regular provider without that bridge. The host is a
+test harness with assertions for the known samples, not a general loader.
+
+## System menu proof gates
+
+Changing an existing layout position demonstrates placement only. Keep the
+stock System rows, bounds and focus sequence as a baseline. Do not infer
+additional row capacity, text ownership, event routing or allocation from
+a static edit. Keep the proof blocked until a supported way to create and
+release a native row is independently demonstrated.
+
+[Native Settings](https://github.com/justarandomguyintheinternet/CP77_nativeSettings)
+illustrates separate path IDs, labels, ordered groups and callbacks.
+Use those concepts as UX guidance. For the first Mods page, sort groups by
+mod ID independently of load order, then use page_order and control_order.
+Verify that identical local names route to distinct owners. Require the
+Palette choice before Apply, readable longest labels at supported scales,
+correct controller prompts, and focus returning to Mods on Back. Confirm
+removal restores stock layout and navigation. No binary or widget
+compatibility with another game is assumed.
+
+### Next experiment — one extra focus stop
+
+A reversible position edit establishes where the System list is drawn.
+The missing evidence is whether a separately owned native row can receive
+focus and confirmation without redirecting an existing action.
+NiohModMenu uses an [auxiliary layout](https://github.com/SirinKaserine/Nioh2-EndlessDepths/blob/34b9f408ab9572bbaa176c023480246e71b367e5/Nioh2/NiohModMenu/Source/menu.hpp#L76-L96)
+and a separate [page lifetime](https://github.com/SirinKaserine/Nioh2-EndlessDepths/blob/34b9f408ab9572bbaa176c023480246e71b367e5/Nioh2/NiohModMenu/Source/manager_page.hpp#L85-L107).
+Those examples leave native focus ownership unproven for this project.
+
+1. First require a verified native creation and release path with a distinct
+   action identity. Without it, stop before any game change. No SDK changes
+   are needed for this experiment.
+2. In one authorized offline session, use one System context with two adjacent
+   enabled rows A and B. Record A → B once. Insert only Mods between them.
+   Require A → Mods → B → Mods using stock controller navigation, a native
+   highlight and exactly one Mods confirmation with neither neighbor firing.
+   A visible label skipped by focus fails the row test.
+3. Only after that passes, bind the action to a disposable native child page
+   titled Mods with one native Back action. Require Back to restore focus to
+   Mods. Release both additions, reopen and verify A → B and the original
+   row count. Keep only a private pass/fail trace. No overlays or game assets
+   are needed in this repository.

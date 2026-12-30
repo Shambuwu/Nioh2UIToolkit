@@ -14,3 +14,12 @@ N2Result hints_start(N2Query query, N2Owner *owner, uint32_t *enabled) {
     N2Mod mod = {"demo.hints", 1, &page};
     return api->attach(&mod, owner);
 }
+
+#ifdef N2_MODULE
+#include "n2module.h"
+static uint32_t enabled;
+N2_ENTRY N2Result N2_CALL n2_start_v1(N2Query query, N2Owner *out) {
+    return hints_start(query, out, &enabled);
+}
+N2_ENTRY uint32_t N2_CALL test_hints(void) { return enabled; }
+#endif

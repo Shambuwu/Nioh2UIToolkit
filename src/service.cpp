@@ -9,6 +9,7 @@ struct Entry {
 std::map<N2Owner, Entry> entries;
 N2Owner next_owner = 1;
 bool busy = false;
+bool closed = false;
 
 bool valid(const char *s, bool id = false) {
     if (!s || !*s) return false;
@@ -31,7 +32,7 @@ uint32_t range(uint32_t kind, uint32_t count) {
 }
 
 N2Result attach(const N2Mod *mod, N2Owner *out) noexcept try {
-    if (busy) return N2_BUSY;
+    if (closed || busy) return N2_BUSY;
     if (!out || *out || !mod || !valid(mod->id, true) ||
         !mod->pages || !mod->count || mod->count > 64) return N2_INVALID;
     for (const auto &item : entries)
@@ -47,6 +48,7 @@ N2Result attach(const N2Mod *mod, N2Owner *out) noexcept try {
         if (!fresh) return N2_DUPLICATE;
         auto &page = it->second;
         page.title = p.title;
+        draft.model.page_order.emplace_back(p.id);
         for (uint32_t j = 0; j < p.count; ++j) {
             const auto &e = p.elements[j];
             if (!valid(e.id, true) || !valid(e.label) || !e.change ||
@@ -58,6 +60,7 @@ N2Result attach(const N2Mod *mod, N2Owner *out) noexcept try {
                 control.choices.emplace_back(e.choices[k]);
             }
             if (!page.controls.emplace(e.id, std::move(control)).second) return N2_DUPLICATE;
+            page.control_order.emplace_back(e.id);
             draft.callbacks[{p.id, e.id}] = {e.change, e.context};
         }
     }
@@ -68,7 +71,7 @@ N2Result attach(const N2Mod *mod, N2Owner *out) noexcept try {
 } catch (...) { return N2_FAILURE; }
 
 N2Result detach(N2Owner owner) noexcept {
-    if (busy) return N2_BUSY;
+    if (closed || busy) return N2_BUSY;
     return entries.erase(owner) ? N2_OK : N2_MISSING;
 }
 const N2Api api{N2UI_VERSION, sizeof(N2Api), attach, detach};
@@ -88,7 +91,7 @@ host::Model host::snapshot(N2Owner owner) {
 
 N2Result host::dispatch(N2Owner owner, const char *page, const char *id,
                         uint32_t value) noexcept try {
-    if (busy) return N2_BUSY;
+    if (closed || busy) return N2_BUSY;
     if (!valid(page, true) || !valid(id, true)) return N2_INVALID;
     auto it = entries.find(owner);
     if (it == entries.end()) return N2_MISSING;
@@ -106,3 +109,9 @@ N2Result host::dispatch(N2Owner owner, const char *page, const char *id,
     control.value = value;
     return N2_OK;
 } catch (...) { return N2_FAILURE; }
+
+bool host::close_if_idle() noexcept {
+    if (busy || !entries.empty()) return false;
+    closed = true;
+    return true;
+}

@@ -15,6 +15,9 @@ void demo() {
     CHECK(palette_start(n2_query, &b, palette) == N2_OK);
     CHECK(a && b && a != b);
     auto model = host::snapshot(b);
+    CHECK(model.page_order.at(0) == "main");
+    CHECK(model.pages.at("main").control_order.at(0) == "mode");
+    CHECK(model.pages.at("main").control_order.at(1) == "apply");
     CHECK(model.pages.at("main").controls.at("mode").choices.at(1) == "Gold");
     CHECK(dispatch(a, "main", "mode", 1) == N2_OK && hints && !palette[0]);
     CHECK(dispatch(b, "main", "mode", 2) == N2_INVALID && !palette[0]);

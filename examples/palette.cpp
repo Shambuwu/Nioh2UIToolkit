@@ -14,3 +14,12 @@ extern "C" N2Result palette_start(N2Query query, N2Owner *owner, uint32_t *selec
     N2Page page{"main", "Palette", 2, controls};
     return n2ui::connect(query, {"demo.palette", 1, &page}, *owner);
 }
+
+#ifdef N2_MODULE
+#include "n2module.h"
+static uint32_t colors[2];
+N2_ENTRY N2Result N2_CALL n2_start_v1(N2Query query, N2Owner *out) {
+    return palette_start(query, out, colors);
+}
+N2_ENTRY uint32_t N2_CALL test_palette() { return colors[1]; }
+#endif
