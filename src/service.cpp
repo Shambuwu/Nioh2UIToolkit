@@ -1,3 +1,8 @@
+#include "menu_row.hpp"
+namespace host {
+bool row_in_use() noexcept;
+RowResult update_row(RowBackend&, Root, RowEvent, bool) noexcept;
+}
 #include "service.hpp"
 #include <utility>
 
@@ -111,7 +116,15 @@ N2Result host::dispatch(N2Owner owner, const char *page, const char *id,
 } catch (...) { return N2_FAILURE; }
 
 bool host::close_if_idle() noexcept {
-    if (busy || !entries.empty()) return false;
+    if (busy || row_in_use() || !entries.empty()) return false;
     closed = true;
     return true;
+}
+
+host::RowResult host::system_row(RowBackend& backend, Root root, RowEvent event) noexcept {
+    if (busy || closed) return RowResult::refused;
+    busy=true;
+    const auto result=update_row(backend,root,event,!entries.empty());
+    busy=false;
+    return result;
 }
