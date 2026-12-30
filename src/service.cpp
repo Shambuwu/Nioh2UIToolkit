@@ -1,0 +1,108 @@
+#include "service.hpp"
+#include <utility>
+
+namespace {
+struct Entry {
+    host::Model model;
+    std::map<std::pair<std::string, std::string>, std::pair<N2Change, void *>> callbacks;
+};
+std::map<N2Owner, Entry> entries;
+N2Owner next_owner = 1;
+bool busy = false;
+
+bool valid(const char *s, bool id = false) {
+    if (!s || !*s) return false;
+    for (unsigned i = 0; s[i]; ++i) {
+        char c = s[i];
+        if (i >= (id ? 64u : 256u)) return false;
+        if (id && !(('a' <= c && c <= 'z') || ('0' <= c && c <= '9') ||
+                    c == '.' || c == '-' || c == '_')) return false;
+    }
+    return true;
+}
+
+uint32_t range(uint32_t kind, uint32_t count) {
+    switch (kind) {
+        case N2_TOGGLE: return count ? 0 : 2;
+        case N2_BUTTON: return count ? 0 : 1;
+        case N2_CHOICE: return count >= 2 && count <= 64 ? count : 0;
+        default: return 0;
+    }
+}
+
+N2Result attach(const N2Mod *mod, N2Owner *out) noexcept try {
+    if (busy) return N2_BUSY;
+    if (!out || *out || !mod || !valid(mod->id, true) ||
+        !mod->pages || !mod->count || mod->count > 64) return N2_INVALID;
+    for (const auto &item : entries)
+        if (item.second.model.id == mod->id) return N2_DUPLICATE;
+
+    Entry draft;
+    draft.model.id = mod->id;
+    for (uint32_t i = 0; i < mod->count; ++i) {
+        const auto &p = mod->pages[i];
+        if (!valid(p.id, true) || !valid(p.title) || !p.count ||
+            p.count > 128 || !p.elements) return N2_INVALID;
+        auto [it, fresh] = draft.model.pages.try_emplace(p.id);
+        if (!fresh) return N2_DUPLICATE;
+        auto &page = it->second;
+        page.title = p.title;
+        for (uint32_t j = 0; j < p.count; ++j) {
+            const auto &e = p.elements[j];
+            if (!valid(e.id, true) || !valid(e.label) || !e.change ||
+                e.initial >= range(e.kind, e.count) ||
+                bool(e.choices) != bool(e.count)) return N2_INVALID;
+            host::Control control{e.label, e.kind, e.initial, {}};
+            for (uint32_t k = 0; k < e.count; ++k) {
+                if (!valid(e.choices[k])) return N2_INVALID;
+                control.choices.emplace_back(e.choices[k]);
+            }
+            if (!page.controls.emplace(e.id, std::move(control)).second) return N2_DUPLICATE;
+            draft.callbacks[{p.id, e.id}] = {e.change, e.context};
+        }
+    }
+    if (!next_owner) return N2_FAILURE;
+    entries.emplace(next_owner, std::move(draft));
+    *out = next_owner++;
+    return N2_OK;
+} catch (...) { return N2_FAILURE; }
+
+N2Result detach(N2Owner owner) noexcept {
+    if (busy) return N2_BUSY;
+    return entries.erase(owner) ? N2_OK : N2_MISSING;
+}
+const N2Api api{N2UI_VERSION, sizeof(N2Api), attach, detach};
+}
+
+extern "C" N2Result n2_query(uint32_t version, uint32_t size, const N2Api **out) noexcept {
+    if (!out) return N2_INVALID;
+    *out = nullptr;
+    if (version != api.version || size != api.size) return N2_VERSION;
+    *out = &api;
+    return N2_OK;
+}
+
+host::Model host::snapshot(N2Owner owner) {
+    return entries.at(owner).model;
+}
+
+N2Result host::dispatch(N2Owner owner, const char *page, const char *id,
+                        uint32_t value) noexcept try {
+    if (busy) return N2_BUSY;
+    if (!valid(page, true) || !valid(id, true)) return N2_INVALID;
+    auto it = entries.find(owner);
+    if (it == entries.end()) return N2_MISSING;
+    auto &entry = it->second;
+    auto cb = entry.callbacks.find({page, id});
+    if (cb == entry.callbacks.end()) return N2_MISSING;
+    auto &control = entry.model.pages.at(page).controls.at(id);
+    if (value >= range(control.kind, static_cast<uint32_t>(control.choices.size())))
+        return N2_INVALID;
+    struct Guard {
+        Guard() { busy = true; }
+        ~Guard() { busy = false; }
+    } guard;
+    cb->second.first(cb->second.second, value);
+    control.value = value;
+    return N2_OK;
+} catch (...) { return N2_FAILURE; }
