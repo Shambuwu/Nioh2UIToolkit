@@ -106,19 +106,27 @@ for the process lifetime. Never depend on detach notifications for UI work.
 
 The CMake target `n2host` implements the v1 post-scan handoff in
 [`include/n2host.hpp`](include/n2host.hpp). It is a host-side library, not a
-game UI backend. The current loader does not call it: integrating it requires
-an explicit loader change. No game files or loader source are modified here.
+game UI backend. The [loader source change](https://github.com/Shambuwu/NiohNativeModLoader/pull/1)
+adds an optional read-only export; the published v1.0.6 does not have it.
+No game files or loader binaries are modified here.
 
-Build and link `n2host` with the loader's C++17 toolchain. Collect only
-successful `LoadLibraryW` handles in scan order, converting each with
-`static_cast<void*>(module)`. On the designated host thread, outside
-DllMain, pass those values to `ModuleHost::start` after the scan. A future UI adapter must use that same
-thread; do not assume the loader's background scan thread is the UI thread.
+Build and link `n2host` with a C++17 toolchain. On the designated host thread,
+outside DllMain, pass the exact loader proxy module handle to
+`ModuleHost::start_from_loader`. Do not resolve the proxy by basename if
+another dinput8.dll may be loaded. The bridge queries the optional export
+without loading or freeing any modules. It returns N2_BUSY while the scan is
+pending, N2_VERSION for an older loader without the export, and fails closed
+on a bad snapshot. Retry N2_BUSY later on the same thread; do not block the
+loader thread. Snapshots over 4096 entries are rejected. The caller must
+establish the correct UI thread separately; this bridge does not discover it.
 Keep the host and all modules alive for the entire registration lifetime.
+
+Hosts that already own a verified list of successful handles may still call
+`ModuleHost::start` directly.
 
 ```cpp
 n2host::ModuleHost host; // keep alive until explicit shutdown
-const N2Result result = host.start(loaded.data(), loaded.size());
+const N2Result result = host.start_from_loader(loader_proxy_handle);
 if (result == N2_OK) {
     for (std::size_t i = 0; i < host.consumer_count(); ++i) {
         n2host::ConsumerReport report;

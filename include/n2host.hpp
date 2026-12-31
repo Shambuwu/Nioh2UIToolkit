@@ -28,6 +28,14 @@ public:
     // individual consumer failures. Call outside DllMain after the scan.
     [[nodiscard]] N2Result start(const ModuleHandle* modules, std::size_t count) noexcept;
 
+    // Query the optional loader v1 export on the caller's designated host/UI
+    // thread, outside DllMain. Pass the exact loader proxy module handle.
+    // N2_BUSY means the scan is not finished; retry later on that same thread.
+    // N2_VERSION means the loader does not expose this API. No modules are
+    // loaded or unloaded by this method. Snapshot errors leave the host idle;
+    // after a valid snapshot, start() has its usual lifecycle semantics.
+    [[nodiscard]] N2Result start_from_loader(ModuleHandle loader) noexcept;
+
     // Explicitly detach consumers in reverse order, then shut down the provider.
     // On uncertain ownership, quarantine and retain all modules for the process.
     [[nodiscard]] N2Result stop() noexcept;
