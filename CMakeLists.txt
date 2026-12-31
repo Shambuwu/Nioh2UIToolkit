@@ -179,6 +179,7 @@ if(BUILD_TESTING)
   host_scenario(duplicate-owner fault_provider fault_consumer second_fault_consumer)
   host_scenario(callback-failure test_provider test_hints fault_callback)
   foreach(case_name throw-ready throw-query throw-start throw-detach throw-shutdown throw-invalid-shutdown
+                    throw-consumer-query throw-consumer-attach
                     detach-failure shutdown-failure ready-failure bad-table
                     bad-table-shutdown-failure malformed-empty malformed-owner
                     bad-version bad-size bad-attach bad-detach)

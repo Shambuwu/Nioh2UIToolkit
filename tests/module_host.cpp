@@ -58,7 +58,8 @@ int main(int argc, char** argv) {
         CHECK(host.stop() == N2_BUSY);
     } else if (scenario == "throw-ready" || scenario == "throw-query" ||
                scenario == "throw-start" || scenario == "throw-detach" ||
-               scenario == "throw-shutdown" || scenario == "throw-invalid-shutdown") {
+               scenario == "throw-shutdown" || scenario == "throw-invalid-shutdown" ||
+               scenario == "throw-consumer-query" || scenario == "throw-consumer-attach") {
         CHECK(modules.size() == 2);
         can_close = false;
         auto provider_fault = modules[0].get<SetFault>("n2_test_fault_v1");
@@ -70,6 +71,8 @@ int main(int argc, char** argv) {
         if (scenario == "throw-detach") provider_fault(14);
         if (scenario == "throw-shutdown") provider_fault(15);
         if (scenario == "throw-invalid-shutdown") provider_fault(16);
+        if (scenario == "throw-consumer-query") provider_fault(17);
+        if (scenario == "throw-consumer-attach") provider_fault(18);
         const auto result = host.start(handles.data(), handles.size());
         if (scenario == "throw-detach" || scenario == "throw-shutdown") {
             CHECK(result == N2_OK);
