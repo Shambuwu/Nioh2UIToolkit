@@ -21,6 +21,27 @@ the same query function from the host. The host simulates input and checks
 external state. The contracts test exercises the service directly.
 Only the provider and direct test host link n2service. Consumers need only n2sdk.
 
+## C++ example with two pages
+
+[examples/multipage.cpp](examples/multipage.cpp) registers Hints and Alerts
+in one `n2_start_v1` call. Each has a toggle, a choice and an Apply button.
+Both pages use the same local control IDs and have their own callback context.
+Apply prints that page's current settings to the host console.
+
+```sh
+cmake --build build --config Release --target demo_multipage
+ctest --test-dir build -C Release -R '^example_multipage$' --output-on-failure
+```
+
+Build the host tests as above before running CTest. The standalone module
+target also builds with `BUILD_TESTING=OFF`. The test loads the module,
+calls its public entry point and drives both pages through the SDK test host.
+
+For your own mod, choose a unique mod ID, give each page its own ID, and
+pass an array of `N2Page` descriptors to `n2ui::connect`. The service copies
+the descriptors during attachment. Keep callback state and module code alive
+until the host closes any open page and successfully detaches the owner.
+
 ## ABI v1
 
 - Pass N2UI_VERSION and sizeof(N2Api) to the supplied query. Both must match
