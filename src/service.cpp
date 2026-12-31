@@ -10,6 +10,7 @@ RowResult update_row(RowBackend&, Root, RowEvent, bool) noexcept;
 namespace {
 struct Entry {
     host::Model model;
+    bool quarantined=false;
     std::map<std::pair<std::string, std::string>, std::pair<N2Change, void *>> callbacks;
 };
 std::map<N2Owner, Entry> entries;
@@ -83,7 +84,13 @@ N2Result attach(const N2Mod *mod, N2Owner *out) noexcept try {
 N2Result detach(N2Owner owner) noexcept {
     if (closed || busy) return N2_BUSY;
     if (owner && active.owner==owner) return N2_BUSY;
-    return entries.erase(owner) ? N2_OK : N2_MISSING;
+    auto it=entries.find(owner);
+    if (it==entries.end()) return N2_MISSING;
+    // A callback may have changed external state before throwing. Its code
+    // must remain loaded until process exit; ownership is no longer certain.
+    if (it->second.quarantined) return N2_FAILURE;
+    entries.erase(it);
+    return N2_OK;
 }
 const N2Api api{N2UI_VERSION, sizeof(N2Api), attach, detach};
 }
@@ -108,6 +115,7 @@ N2Result host::dispatch(N2Owner owner, const char *page, const char *id,
     auto it = entries.find(owner);
     if (it == entries.end()) return N2_MISSING;
     auto &entry = it->second;
+    if (entry.quarantined) return N2_FAILURE;
     auto cb = entry.callbacks.find({page, id});
     if (cb == entry.callbacks.end()) return N2_MISSING;
     auto &control = entry.model.pages.at(page).controls.at(id);
@@ -117,7 +125,13 @@ N2Result host::dispatch(N2Owner owner, const char *page, const char *id,
         Guard() { busy = true; }
         ~Guard() { busy = false; }
     } guard;
-    cb->second.first(cb->second.second, value);
+    try {
+        cb->second.first(cb->second.second, value);
+    } catch (...) {
+        // Do not retry an action with unknown side effects or unload its code.
+        entry.quarantined=true;
+        return N2_FAILURE;
+    }
     control.value = value;
     return N2_OK;
 } catch (...) { return N2_FAILURE; }
@@ -131,7 +145,11 @@ bool host::close_if_idle() noexcept {
 host::RowResult host::system_row(RowBackend& backend, Root root, RowEvent event) noexcept {
     if (busy || closed) return RowResult::refused;
     busy=true;
-    const auto result=update_row(backend,root,event,!entries.empty());
+    // Keep the row while a page is open so Back can restore focus. Otherwise
+    // quarantined registrations must not keep an empty Mods row visible.
+    bool requested=active.owner!=0;
+    for (const auto& item : entries) requested=requested || !item.second.quarantined;
+    const auto result=update_row(backend,root,event,requested);
     busy=false;
     return result;
 }
@@ -152,6 +170,7 @@ N2Result host::open_page(PageBackend& backend, Ticket request) noexcept try {
     if (request.visit || !next_visit) return N2_INVALID;
     auto e=entries.find(request.owner);
     if (e==entries.end() || e->second.model.id!=request.mod) return N2_MISSING;
+    if (e->second.quarantined) return N2_FAILURE;
     const auto& pages=e->second.model.pages;
     auto it=pages.find(request.page);
     if (it==pages.end()) return N2_MISSING;
@@ -169,7 +188,9 @@ N2Result host::open_page(PageBackend& backend, Ticket request) noexcept try {
 N2Result host::current_page(const Ticket& t, PageView& out) noexcept try {
     if (closed || busy || uncertain) return N2_BUSY;
     if (!matches(t)) return N2_MISSING;
-    out=PageView{active,entries.at(active.owner).model.pages.at(active.page)};
+    const auto& entry=entries.at(active.owner);
+    if (entry.quarantined) return N2_FAILURE;
+    out=PageView{active,entry.model.pages.at(active.page)};
     return N2_OK;
 } catch (...) { return N2_FAILURE; }
 
@@ -198,7 +219,8 @@ N2Result host::back(PageBackend& backend, const Ticket& t) noexcept {
 N2Result host::catalogue(std::vector<Ticket>& out) noexcept try {
     if (busy || closed || uncertain) return N2_BUSY;
     std::map<std::string,N2Owner> sorted;
-    for (const auto& item : entries) sorted.emplace(item.second.model.id,item.first);
+    for (const auto& item : entries)
+        if (!item.second.quarantined) sorted.emplace(item.second.model.id,item.first);
     std::vector<Ticket> draft;
     for (const auto& item : sorted) {
         const auto& model=entries.at(item.second).model;

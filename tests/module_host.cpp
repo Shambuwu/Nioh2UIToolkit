@@ -43,6 +43,19 @@ int main(int argc, char** argv) {
     } else if (scenario == "incompatible") {
         CHECK(host.start(handles.data(), handles.size()) == N2_VERSION);
         CHECK(host.phase() == n2host::Phase::closed);
+    } else if (scenario == "callback-failure") {
+        CHECK(modules.size() == 3);
+        can_close = false;
+        CHECK(host.start(handles.data(), handles.size()) == N2_OK);
+        using Event = N2Result (N2_CALL *)(N2Owner, const char*, const char*, uint32_t);
+        auto event = modules[0].get<Event>("test_event");
+        auto calls = modules[2].get<Probe>("n2_test_calls");
+        CHECK(event && calls && calls() == 0);
+        CHECK(event(2, "main", "apply", 0) == N2_FAILURE && calls() == 1);
+        CHECK(event(2, "main", "apply", 0) == N2_FAILURE && calls() == 1);
+        CHECK(event(1, "main", "mode", 1) == N2_OK);
+        CHECK(host.stop() == N2_FAILURE && host.phase() == n2host::Phase::quarantined);
+        CHECK(host.stop() == N2_BUSY);
     } else if (scenario == "throw-ready" || scenario == "throw-query" ||
                scenario == "throw-start" || scenario == "throw-detach" ||
                scenario == "throw-shutdown" || scenario == "throw-invalid-shutdown") {

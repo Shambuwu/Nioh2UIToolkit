@@ -58,8 +58,14 @@ until the host closes any open page and successfully detaches the owner.
   accept 0, choices use zero-based indices into 2–64 options. Only choices
   take an options pointer and count. The service copies descriptors and text.
 - Each accepted event invokes the callback once before updating the model.
-  Callbacks must return normally. Nested mutation returns N2_BUSY. Keep code
-  and context alive until successful detach. Pass only your own handle to
+  Callbacks must return normally. Nested mutation returns N2_BUSY. If a
+  compatible C++ exception reaches the service, the owner is quarantined:
+  its actions and pages are disabled and detach fails, so its code must stay
+  loaded until process exit. Other owners may continue. A callback may have
+  changed external state before throwing; the service does not retry it or
+  commit the new value. This does not catch access violations or exceptions
+  terminated by a noexcept boundary. Keep code and context alive until
+  successful detach. Pass only your own handle to
   detach, then clear it. Handles prevent stale routing within one service
   lifetime. Trusted in-process consumers share the same privileges.
 - Host snapshots copy display data without callbacks. Request only live
