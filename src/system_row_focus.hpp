@@ -38,6 +38,12 @@ public:
     // shared native pair alone cannot establish whether stock or Mods has focus.
     [[nodiscard]] bool anchor(const FocusObservation&,RowSelection::Focus) noexcept;
     [[nodiscard]] bool begin(const FocusObservation&) noexcept;
+    // After a verified native pointer hit, sample the actual stock pair and
+    // identify the logical row from that hit. Navigation must be independently
+    // stationary since begin() or the last verified pointer hit. Re-anchor
+    // the confirmation guard in the same tick; any uncertainty blocks it.
+    [[nodiscard]] bool pointer_during_tick(const FocusObservation&,RowSelection::Focus,
+                                          FocusMotion,RowConfirmation&) noexcept;
     [[nodiscard]] bool reconcile(FocusMotion,const FocusObservation&,StockFocusPair& required) noexcept;
     [[nodiscard]] bool settle(const FocusObservation&) noexcept;
     void invalidate() noexcept;
@@ -45,7 +51,8 @@ public:
     [[nodiscard]] RowSelection selection(const FocusObservation&) noexcept;
     // During the stock tick, selection() is deliberately unavailable.
     // The adapter may use this at confirm entry ONLY if it independently
-    // verified no consumed navigation or pointer-focus change since begin().
+    // verified no unrecorded navigation or pointer-focus change since the
+    // last anchor (begin() or pointer_during_tick()).
     // Unknown or any movement must be passed as non-stationary and is blocked.
     [[nodiscard]] RowSelection selection_during_tick(const FocusObservation&,FocusMotion) noexcept;
 
