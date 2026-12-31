@@ -1,8 +1,9 @@
 # Nioh2UIToolkit
 
 Experimental shared registration service for future native Nioh 2 menus.
-This build runs entirely in a test host. No game backend, loader adapter,
-native controls, menu injection, tabs or existing-menu extensions exist yet.
+The SDK and optional loader-side host bridge can be tested outside the game.
+No native game backend, installed loader integration, native controls, menu
+injection, tabs or existing-menu extensions exist yet.
 Do not install the sample libraries in a game.
 
 ## Build and run
@@ -80,9 +81,10 @@ Its startup display appears before the scan, so neither the display nor a
 service handoff, widget API or explicit consumer shutdown in that loop.
 
 Use one DLL per directory and keep backups outside mods: renaming a folder
-inside mods does not exclude it from scanning. A future optional post-scan
-loader phase could collect successful modules, resolve the provider first, then deliver its
-query to opt-in consumers on the designated thread outside DllMain.
+inside mods does not exclude it from scanning. The optional [host bridge](#loader-host-bridge)
+accepts successful module handles after the scan, resolves the provider first,
+then delivers its query to opt-in consumers on the designated thread outside
+DllMain.
 Skip absent or incompatible providers. Test reversed load order, failed
 loads and duplicate starts in a Windows harness. Before controlled unload,
 stop events, close views, detach consumers while contexts are live, then
@@ -90,6 +92,49 @@ release the provider last. For the first combined proof, report provider readine
 and each demo's successful registration before judging menu input. Without a
 shutdown contract keep modules loaded
 for the process lifetime. Never depend on detach notifications for UI work.
+
+## Loader host bridge
+
+The CMake target `n2host` implements the v1 post-scan handoff in
+[`include/n2host.hpp`](include/n2host.hpp). It is a host-side library, not a
+game UI backend. The current loader does not call it: integrating it requires
+an explicit loader change. No game files or loader source are modified here.
+
+Build and link `n2host` with the loader's C++17 toolchain. Collect only
+successful `LoadLibraryW` handles in scan order, converting each with
+`static_cast<void*>(module)`. On the designated host thread, outside
+DllMain, pass those values to `ModuleHost::start` after the scan. A future UI adapter must use that same
+thread; do not assume the loader's background scan thread is the UI thread.
+Keep the host and all modules alive for the entire registration lifetime.
+
+```cpp
+n2host::ModuleHost host; // keep alive until explicit shutdown
+const N2Result result = host.start(loaded.data(), loaded.size());
+if (result == N2_OK) {
+    for (std::size_t i = 0; i < host.consumer_count(); ++i) {
+        n2host::ConsumerReport report;
+        if (host.consumer(i, report)) {
+            // Report module_index and result to the loader's own log.
+        }
+    }
+}
+```
+
+A successful start means the provider is ready, not that every consumer
+registered or that a native menu exists. Inspect the individual reports.
+Failed consumers with no owner are isolated. Missing/duplicate providers
+are rejected before startup. Call `stop()` on the same thread after closing
+active views and retiring any native rows; it detaches in reverse order
+before provider shutdown.
+If ownership is uncertain or shutdown fails, the host enters
+`Phase::quarantined`: keep the modules and host alive until process exit.
+The bridge never calls FreeLibrary. Even after a successful stop, unrelated
+mod resources may still be active; only the loader can decide whether a
+module is safe to unload. V1 start functions must only register their UI
+and must not create resources requiring a separate shutdown callback.
+
+The host bridge is tested with real dynamically loaded test modules on
+Windows and Linux. It does not create, display, or navigate native Nioh UI.
 
 ## First native proof (future, authorized offline tests only)
 
@@ -114,8 +159,9 @@ for the process lifetime. Never depend on detach notifications for UI work.
 The dynamic_host executable accepts a scenario and trusted module paths from
 CTest. It loads them directly with dlopen (local scope) or LoadLibraryA
 (ASCII test paths on Windows). It discovers exports after the scan. It has
-no link-time dependency on the modules. This simulates a future loader phase.
-The existing loader does not call these exports. No work runs in DllMain.
+no link-time dependency on the modules. It is an independent test host;
+the production handoff is in `n2host`. The existing loader does not call
+these exports. No work runs in DllMain.
 
 1. Require exactly one module exporting n2_provider_query (N2Query).
    Resolve n2_ready_v1 and n2_shutdown_v1 (N2Phase). Call ready once,

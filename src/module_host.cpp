@@ -1,0 +1,127 @@
+#include "n2host.hpp"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
+namespace n2host {
+namespace {
+template<class T>
+T symbol(ModuleHandle module, const char* name) noexcept {
+#ifdef _WIN32
+    return reinterpret_cast<T>(GetProcAddress(static_cast<HMODULE>(module), name));
+#else
+    return reinterpret_cast<T>(dlsym(module, name));
+#endif
+}
+}
+
+N2Result ModuleHost::start(const ModuleHandle* modules, std::size_t count) noexcept {
+    if (phase_ != Phase::idle) return N2_BUSY;
+    if (count && !modules) return N2_INVALID;
+
+    // Complete discovery and allocation before invoking any module.
+    N2Query query = nullptr;
+    N2Phase ready = nullptr, shutdown = nullptr;
+    std::vector<Entry> plan;
+    try {
+        plan.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!modules[i]) return N2_INVALID;
+            for (std::size_t j = 0; j < i; ++j)
+                if (modules[i] == modules[j]) return N2_DUPLICATE;
+            const auto candidate = symbol<N2Query>(modules[i], "n2_provider_query");
+            const auto start = symbol<N2Start>(modules[i], "n2_start_v1");
+            if (candidate) {
+                if (query) return N2_DUPLICATE;
+                if (start) return N2_INVALID;
+                query = candidate;
+                ready = symbol<N2Phase>(modules[i], "n2_ready_v1");
+                shutdown = symbol<N2Phase>(modules[i], "n2_shutdown_v1");
+                if (!ready || !shutdown) return N2_VERSION;
+            } else if (start) {
+                plan.push_back({{i, N2_BUSY}, start, 0});
+            }
+        }
+    } catch (...) { return N2_FAILURE; }
+    if (!query) return N2_MISSING;
+
+    thread_ = std::this_thread::get_id();
+    phase_ = Phase::starting;
+    shutdown_ = shutdown;
+    entries_.swap(plan);
+    const auto started = ready();
+    if (started != N2_OK) {
+        // A provider that was not cold may belong to another host.
+        phase_ = Phase::quarantined;
+        return started;
+    }
+
+    const N2Api* api = nullptr;
+    const auto queried = query(N2UI_VERSION, sizeof(N2Api), &api);
+    if (queried != N2_OK || !api || api->version != N2UI_VERSION ||
+        api->size != sizeof(N2Api) || !api->attach || !api->detach) {
+        const auto stopped = shutdown_();
+        phase_ = stopped == N2_OK ? Phase::closed : Phase::quarantined;
+        if (stopped == N2_OK) shutdown_ = nullptr;
+        return queried != N2_OK ? queried : N2_VERSION;
+    }
+    api_ = api;
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        auto& e = entries_[i];
+        e.report.result = e.start(query, &e.owner);
+        if ((e.report.result == N2_OK) != (e.owner != 0)) {
+            phase_ = Phase::quarantined;
+            return N2_FAILURE;
+        }
+        if (e.owner) {
+            for (std::size_t j = 0; j < i; ++j) {
+                if (entries_[j].owner == e.owner) {
+                    phase_ = Phase::quarantined;
+                    return N2_FAILURE;
+                }
+            }
+        }
+    }
+    phase_ = Phase::running;
+    return N2_OK;
+}
+
+N2Result ModuleHost::stop() noexcept {
+    if (phase_ == Phase::closed) return N2_OK;
+    if (phase_ != Phase::running || std::this_thread::get_id() != thread_)
+        return N2_BUSY;
+    // Block reentrant calls during module callbacks.
+    phase_ = Phase::stopping;
+    for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
+        if (!it->owner) continue;
+        const auto result = api_->detach(it->owner);
+        if (result != N2_OK) {
+            phase_ = Phase::quarantined;
+            return result;
+        }
+        it->owner = 0;
+    }
+    const auto result = shutdown_();
+    if (result != N2_OK) {
+        phase_ = Phase::quarantined;
+        return result;
+    }
+    api_ = nullptr;
+    shutdown_ = nullptr;
+    phase_ = Phase::closed;
+    return N2_OK;
+}
+
+bool ModuleHost::consumer(std::size_t index, ConsumerReport& out) const noexcept {
+    if (index >= entries_.size()) return false;
+    out = entries_[index].report;
+    return true;
+}
+
+}
