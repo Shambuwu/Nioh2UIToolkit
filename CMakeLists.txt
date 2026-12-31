@@ -98,3 +98,13 @@ if(BUILD_TESTING)
     add_test(NAME stock_reflow_${case_name} COMMAND check_stock_reflow ${case_name})
   endforeach()
 endif()
+
+target_sources(n2service PRIVATE src/reflow_row.cpp)
+if(BUILD_TESTING)
+  add_executable(check_reflow_row tests/reflow_row.cpp)
+  target_link_libraries(check_reflow_row PRIVATE n2service hints)
+  foreach(case_name normal refused alias pending apply-before apply-after show-before show-after
+                    hide-before hide-after restore-before restore-after release-failure stale)
+    add_test(NAME reflow_row_${case_name} COMMAND check_reflow_row ${case_name})
+  endforeach()
+endif()
