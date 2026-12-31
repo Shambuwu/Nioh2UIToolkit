@@ -38,6 +38,7 @@ N2_ENTRY N2Result N2_CALL n2_provider_query(uint32_t version, uint32_t size,
     *out = nullptr;
     ++queries;
     if (fault == 12) throw 12;
+    if (fault == 19) return N2_BUSY;
     if (fault == 17 && queries > 1) throw 17;
     if (!ready || version != N2UI_VERSION || size != sizeof(N2Api)) return N2_VERSION;
     if (fault == 4 || fault == 5 || fault == 16) return N2_OK;

@@ -30,7 +30,9 @@ public:
 
     // Query the optional loader v1 export on the caller's designated host/UI
     // thread, outside DllMain. Pass the exact loader proxy module handle.
-    // N2_BUSY means the scan is not finished; retry later on that same thread.
+    // N2_BUSY with phase() == idle means the scan is not finished; retry
+    // later on that same thread. A non-idle host must not be retried.
+    // Provider busy after startup begins is reported as N2_FAILURE.
     // N2_VERSION means the loader does not expose this API. No modules are
     // loaded or unloaded by this method. Snapshot errors leave the host idle;
     // after a valid snapshot, start() has its usual lifecycle semantics.
