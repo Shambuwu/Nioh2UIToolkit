@@ -124,6 +124,7 @@ if(BUILD_TESTING)
   target_link_libraries(check_system_row_focus PRIVATE n2service)
   add_test(NAME system_row_focus_exhaustive COMMAND check_system_row_focus exhaustive)
   add_test(NAME system_row_focus_repeats COMMAND check_system_row_focus repeats)
+  add_test(NAME system_row_focus_in_tick COMMAND check_system_row_focus in-tick)
   add_test(NAME system_row_focus_refusals COMMAND check_system_row_focus refuse)
 endif()
 

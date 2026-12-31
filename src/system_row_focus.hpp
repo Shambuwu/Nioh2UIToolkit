@@ -43,6 +43,11 @@ public:
     void invalidate() noexcept;
     // Convert a fresh verified sample at the confirmation boundary.
     [[nodiscard]] RowSelection selection(const FocusObservation&) noexcept;
+    // During the stock tick, selection() is deliberately unavailable.
+    // The adapter may use this at confirm entry ONLY if it independently
+    // verified no consumed navigation or pointer-focus change since begin().
+    // Unknown or any movement must be passed as non-stationary and is blocked.
+    [[nodiscard]] RowSelection selection_during_tick(const FocusObservation&,FocusMotion) noexcept;
 
 private:
     enum class Phase { unknown, stable, observing, verifying };
