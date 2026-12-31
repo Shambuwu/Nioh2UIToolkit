@@ -1,4 +1,5 @@
 #include "n2host.hpp"
+#include "loader_snapshot.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -28,6 +29,41 @@ T symbol(ModuleHandle module, const char* name) noexcept {
     return reinterpret_cast<T>(dlsym(module, name));
 #endif
 }
+}
+
+N2Result ModuleHost::start_from_loader(ModuleHandle loader) noexcept {
+    if (phase_ != Phase::idle) return N2_BUSY;
+    if (!loader) return N2_INVALID;
+    const auto query = symbol<detail::LoaderQuery>(
+        loader, "NiohNativeModLoader_GetLoadedModulesV1");
+    if (!query) return N2_VERSION;
+
+    try {
+        detail::LoaderCount count = 0;
+        const auto status = query(nullptr, 0, &count);
+        if (status == detail::loader_pending) return N2_BUSY;
+        if (status != detail::loader_ok) return N2_FAILURE;
+        if (count > detail::max_loader_modules) return N2_INVALID;
+
+        std::vector<detail::LoaderModule> native(count);
+        detail::LoaderCount copied = 0;
+        if (query(native.empty() ? nullptr : native.data(), count, &copied) !=
+                detail::loader_ok || copied != count)
+            return N2_FAILURE;
+
+        std::vector<ModuleHandle> handles;
+        handles.reserve(count);
+        for (auto module : native) {
+            if (!module) return N2_INVALID;
+            handles.push_back(static_cast<void*>(module));
+        }
+        // start() validates duplicate handles and discovers the provider before
+        // calling any mod. The loader retains ownership of every handle.
+        return start(handles.empty() ? nullptr : handles.data(), handles.size());
+    } catch (...) {
+        // A malformed export or allocation failure must not start the host.
+        return N2_FAILURE;
+    }
 }
 
 N2Result ModuleHost::start(const ModuleHandle* modules, std::size_t count) noexcept {

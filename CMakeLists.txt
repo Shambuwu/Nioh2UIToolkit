@@ -187,3 +187,16 @@ if(BUILD_TESTING)
     host_scenario(${case_name} fault_provider fault_consumer)
   endforeach()
 endif()
+
+if(BUILD_TESTING)
+  add_library(loader_fixture MODULE tests/loader_fixture.cpp)
+  target_link_libraries(loader_fixture PRIVATE n2sdk)
+  target_include_directories(loader_fixture PRIVATE src)
+  set_target_properties(loader_fixture PROPERTIES CXX_VISIBILITY_PRESET hidden)
+  add_executable(check_loader_handoff tests/loader_handoff.cpp)
+  target_include_directories(check_loader_handoff PRIVATE src)
+  target_link_libraries(check_loader_handoff PRIVATE n2host)
+  add_test(NAME host_loader_handoff COMMAND check_loader_handoff
+    "$<TARGET_FILE:loader_fixture>" "$<TARGET_FILE:invalid_mod>"
+    "$<TARGET_FILE:test_provider>" "$<TARGET_FILE:test_hints>" "$<TARGET_FILE:test_palette>")
+endif()
