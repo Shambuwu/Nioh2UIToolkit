@@ -2,7 +2,10 @@
 #include "n2ui.h"
 
 namespace n2ui {
-inline N2Result connect(N2Query query, const N2Mod &mod, N2Owner &owner) noexcept {
+// Do not mark this noexcept: an incompatible provider may throw through a
+// compatible C++ runtime. Let the module host contain that exception and
+// quarantine the module instead of terminating before the host can react.
+inline N2Result connect(N2Query query, const N2Mod &mod, N2Owner &owner) {
     if (!query || owner) return N2_INVALID;
     const N2Api *api = nullptr;
     auto result = query(N2UI_VERSION, sizeof(N2Api), &api);
