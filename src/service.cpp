@@ -1,3 +1,4 @@
+#include "pages.hpp"
 #include "menu_row.hpp"
 namespace host {
 bool row_in_use() noexcept;
@@ -15,6 +16,10 @@ std::map<N2Owner, Entry> entries;
 N2Owner next_owner = 1;
 bool busy = false;
 bool closed = false;
+host::Ticket active;
+host::PageBackend* presenter=nullptr;
+uint64_t next_visit=1;
+bool uncertain=false;
 
 bool valid(const char *s, bool id = false) {
     if (!s || !*s) return false;
@@ -77,6 +82,7 @@ N2Result attach(const N2Mod *mod, N2Owner *out) noexcept try {
 
 N2Result detach(N2Owner owner) noexcept {
     if (closed || busy) return N2_BUSY;
+    if (owner && active.owner==owner) return N2_BUSY;
     return entries.erase(owner) ? N2_OK : N2_MISSING;
 }
 const N2Api api{N2UI_VERSION, sizeof(N2Api), attach, detach};
@@ -97,6 +103,7 @@ host::Model host::snapshot(N2Owner owner) {
 N2Result host::dispatch(N2Owner owner, const char *page, const char *id,
                         uint32_t value) noexcept try {
     if (closed || busy) return N2_BUSY;
+    if (uncertain) return N2_BUSY;
     if (!valid(page, true) || !valid(id, true)) return N2_INVALID;
     auto it = entries.find(owner);
     if (it == entries.end()) return N2_MISSING;
@@ -128,3 +135,76 @@ host::RowResult host::system_row(RowBackend& backend, Root root, RowEvent event)
     busy=false;
     return result;
 }
+
+namespace {
+struct BusyScope {
+    BusyScope() { busy=true; }
+    ~BusyScope() { busy=false; }
+};
+bool matches(const host::Ticket& t) {
+    return t.visit && t.visit==active.visit && t.owner==active.owner &&
+           t.mod==active.mod && t.page==active.page;
+}
+}
+
+N2Result host::open_page(PageBackend& backend, Ticket request) noexcept try {
+    if (closed || busy || active.owner) return N2_BUSY;
+    if (request.visit || !next_visit) return N2_INVALID;
+    auto e=entries.find(request.owner);
+    if (e==entries.end() || e->second.model.id!=request.mod) return N2_MISSING;
+    const auto& pages=e->second.model.pages;
+    auto it=pages.find(request.page);
+    if (it==pages.end()) return N2_MISSING;
+    request.visit=next_visit++;
+    const PageView view{request,it->second};
+    BusyScope lock;
+    auto effect=backend.show(view);
+    if (effect==Effect::unchanged) return N2_FAILURE;
+    active=std::move(request);
+    presenter=&backend;
+    uncertain=effect!=Effect::committed;
+    return uncertain ? N2_FAILURE : N2_OK;
+} catch (...) { return N2_FAILURE; }
+
+N2Result host::current_page(const Ticket& t, PageView& out) noexcept try {
+    if (closed || busy || uncertain) return N2_BUSY;
+    if (!matches(t)) return N2_MISSING;
+    out=PageView{active,entries.at(active.owner).model.pages.at(active.page)};
+    return N2_OK;
+} catch (...) { return N2_FAILURE; }
+
+N2Result host::activate(const Ticket& t, const std::string& id, uint32_t value) noexcept {
+    if (closed || busy || uncertain) return N2_BUSY;
+    if (!matches(t)) return N2_MISSING;
+    if (id.find('\0')!=std::string::npos) return N2_INVALID;
+    return dispatch(active.owner,active.page.c_str(),id.c_str(),value);
+}
+
+N2Result host::back(PageBackend& backend, const Ticket& t) noexcept {
+    if (closed || busy || uncertain) return N2_BUSY;
+    if (!matches(t) || presenter!=&backend) return N2_MISSING;
+    BusyScope lock;
+    auto effect=backend.hide(active);
+    if (effect!=Effect::committed) {
+        uncertain=effect!=Effect::unchanged;
+        return N2_FAILURE;
+    }
+    active={};
+    presenter=nullptr;
+    return N2_OK;
+}
+
+
+N2Result host::catalogue(std::vector<Ticket>& out) noexcept try {
+    if (busy || closed || uncertain) return N2_BUSY;
+    std::map<std::string,N2Owner> sorted;
+    for (const auto& item : entries) sorted.emplace(item.second.model.id,item.first);
+    std::vector<Ticket> draft;
+    for (const auto& item : sorted) {
+        const auto& model=entries.at(item.second).model;
+        for (const auto& page : model.page_order)
+            draft.push_back({model.id,page,item.second,0});
+    }
+    out.swap(draft);
+    return N2_OK;
+} catch (...) { return N2_FAILURE; }
