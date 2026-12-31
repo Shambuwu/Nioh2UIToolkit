@@ -1,6 +1,7 @@
 #include "n2ui.hpp"
 
 extern "C" N2Result palette_start(N2Query query, N2Owner *owner, uint32_t *selected) {
+    if (!owner || !selected) return N2_INVALID;
     const char *names[] = {"Blue", "Gold"};
     N2Element controls[] = {
         n2ui::choice("mode", "Accent", names, *selected, [](void *ctx, uint32_t value) {

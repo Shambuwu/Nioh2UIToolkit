@@ -6,9 +6,12 @@ static void changed(void *ctx, uint32_t value) {
 }
 
 N2Result hints_start(N2Query query, N2Owner *owner, uint32_t *enabled) {
+    if (!query || !owner || !enabled || *owner) return N2_INVALID;
     const N2Api *api = NULL;
     N2Result result = query(N2UI_VERSION, sizeof(N2Api), &api);
     if (result != N2_OK) return result;
+    if (!api || api->version != N2UI_VERSION || api->size != sizeof(N2Api) ||
+        !api->attach || !api->detach) return N2_VERSION;
     N2Element toggle = {"mode", "Show hints", N2_TOGGLE, *enabled, 0, NULL, changed, enabled};
     N2Page page = {"main", "Hints", 1, &toggle};
     N2Mod mod = {"demo.hints", 1, &page};
