@@ -210,3 +210,15 @@ if(BUILD_TESTING)
   add_test(NAME example_entry_inputs COMMAND check_example_inputs
     "$<TARGET_FILE:test_hints>" "$<TARGET_FILE:test_palette>")
 endif()
+
+# A provider's busy result after startup is not a pending loader scan.
+if(BUILD_TESTING)
+  add_executable(check_loader_busy tests/loader_busy.cpp)
+  target_include_directories(check_loader_busy PRIVATE src)
+  target_link_libraries(check_loader_busy PRIVATE n2host)
+  add_dependencies(check_loader_busy loader_fixture fault_provider)
+  foreach(case_name ready query)
+    add_test(NAME loader_busy_${case_name} COMMAND check_loader_busy
+      "$<TARGET_FILE:loader_fixture>" "$<TARGET_FILE:fault_provider>" ${case_name})
+  endforeach()
+endif()

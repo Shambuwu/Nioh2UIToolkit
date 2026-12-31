@@ -114,10 +114,13 @@ Build and link `n2host` with a C++17 toolchain. On the designated host thread,
 outside DllMain, pass the exact loader proxy module handle to
 `ModuleHost::start_from_loader`. Do not resolve the proxy by basename if
 another dinput8.dll may be loaded. The bridge queries the optional export
-without loading or freeing any modules. It returns N2_BUSY while the scan is
-pending, N2_VERSION for an older loader without the export, and fails closed
-on a bad snapshot. Retry N2_BUSY later on the same thread; do not block the
-loader thread. Snapshots over 4096 entries are rejected. The caller must
+without loading or freeing any modules. It returns N2_BUSY with an idle host
+while the scan is pending. Retry only in that case, later on the same thread;
+do not block the loader thread. A used host is also busy but must not be
+retried. If a provider reports busy after startup begins, the bridge returns
+N2_FAILURE and the host is closed or quarantined. N2_VERSION means the loader
+lacks the export; a bad snapshot fails closed. Snapshots over 4096 entries are
+rejected. The caller must
 establish the correct UI thread separately; this bridge does not discover it.
 Keep the host and all modules alive for the entire registration lifetime.
 

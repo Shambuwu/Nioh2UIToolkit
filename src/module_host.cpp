@@ -59,7 +59,11 @@ N2Result ModuleHost::start_from_loader(ModuleHandle loader) noexcept {
         }
         // start() validates duplicate handles and discovers the provider before
         // calling any mod. The loader retains ownership of every handle.
-        return start(handles.empty() ? nullptr : handles.data(), handles.size());
+        const auto result = start(handles.empty() ? nullptr : handles.data(), handles.size());
+        // A provider can report busy after startup has begun. That is not a
+        // pending loader scan: the host is closed or quarantined and cannot
+        // safely retry this startup.
+        return result == N2_BUSY && phase_ != Phase::idle ? N2_FAILURE : result;
     } catch (...) {
         // A malformed export or allocation failure must not start the host.
         return N2_FAILURE;
