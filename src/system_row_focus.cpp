@@ -75,6 +75,25 @@ bool SystemRowFocus::begin(const FocusObservation& before) noexcept {
     return true;
 }
 
+bool SystemRowFocus::pointer_during_tick(const FocusObservation& actual,Focus focus,
+                                         FocusMotion navigation,RowConfirmation& confirmation) noexcept {
+    if (!on_owner()) return false;
+    auto next=missing;
+    RowSelection selected{};
+    if (phase_==Phase::observing && navigation==FocusMotion::stationary && matches(actual)) {
+        next=locate(actual.pair,focus);
+        if (next!=missing) {
+            const auto& entry=order_[next];
+            selected={root_,layout_,entry.pair.cursor,entry.pair.action,entry.focus,true};
+        }
+    }
+    // Even an invalid hit must reach the guard: a shared stock pair could
+    // otherwise look unchanged while its logical focus has changed.
+    if (!confirmation.record_pointer(selected)) return fail();
+    current_=next;
+    return true;
+}
+
 bool SystemRowFocus::reconcile(FocusMotion motion,const FocusObservation& after,
                                StockFocusPair& required) noexcept {
     required={};

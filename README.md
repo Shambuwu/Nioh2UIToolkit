@@ -149,6 +149,13 @@ and must not create resources requiring a separate shutdown callback.
 The host bridge is tested with real dynamically loaded test modules on
 Windows and Linux. It does not create, display, or navigate native Nioh UI.
 
+The internal System focus model can also record a pointer hit during a stock
+tick, but only after the adapter independently verifies the hit, the resulting
+stock cursor/action pair, and no intervening keyboard or controller navigation.
+It re-anchors confirmation once for that observed row; ambiguous, stale,
+late or nested events block the tick. This is a synthetic contract, not proof
+that Nioh supplies those observations or that an in-game row is interactive.
+
 ## First native proof (future, authorized offline tests only)
 
 1. Establish a stock System menu baseline for one identified build. Record

@@ -183,6 +183,90 @@ void in_tick_confirmation() {
     focus.invalidate();
 }
 
+void pointer_in_tick() {
+    const auto a=stock[0].pair, shared=stock[1].pair, b=stock[2].pair;
+    SystemRowFocus focus(root,layout,stock,3,shared,true);
+    RowConfirmation guard(root,layout,shared.cursor,shared.action);
+    const auto at=observation(a), mod=observation(shared), other=observation(b);
+
+    // A verified hover may select Mods or a stock row during the same
+    // native tick. The two logical rows can even share one stock pair.
+    struct Hit { FocusObservation actual; Focus logical; ConfirmDecision decision; };
+    const Hit hits[]={{mod,Focus::mods,ConfirmDecision::mods},
+                      {mod,Focus::stock,ConfirmDecision::stock},
+                      {other,Focus::stock,ConfirmDecision::stock}};
+    for (const auto& hit:hits) {
+        CHECK(focus.anchor(at,Focus::stock));
+        const auto tick=guard.begin(focus.selection(at));
+        CHECK(focus.begin(at));
+        CHECK(focus.pointer_during_tick(hit.actual,hit.logical,FocusMotion::stationary,guard));
+        const auto selected=focus.selection_during_tick(hit.actual,FocusMotion::stationary);
+        CHECK(selected.enabled && selected.focus==hit.logical);
+        CHECK(guard.confirm(selected)==hit.decision);
+        CHECK(guard.confirm(selected)==ConfirmDecision::block);
+        StockFocusPair required;
+        CHECK(focus.reconcile(FocusMotion::stationary,hit.actual,required));
+        CHECK(required==hit.actual.pair && focus.settle(hit.actual));
+        CHECK(focus.selection(hit.actual).focus==hit.logical);
+    }
+
+    // Unknown ordering, stale objects, mismatched pairs, or an unverified
+    // logical row poison the whole tick, even if the old pair still matches.
+    for (int i=0;i<10;++i) {
+        CHECK(focus.anchor(at,Focus::stock));
+        const auto before=focus.selection(at);
+        const auto tick=guard.begin(before);
+        CHECK(focus.begin(at));
+        auto sample=mod;
+        auto logical=Focus::mods;
+        auto motion=FocusMotion::stationary;
+        if (i==0) motion=FocusMotion::previous;
+        if (i==1) motion=FocusMotion::next;
+        if (i==2) motion=FocusMotion::unknown;
+        if (i==3) motion=static_cast<FocusMotion>(99);
+        if (i==4) ++sample.root.generation;
+        if (i==5) ++sample.root.borrowed;
+        if (i==6) ++sample.layout;
+        if (i==7) ++sample.pair.action;
+        if (i==8) {sample=other; logical=Focus::mods;}
+        if (i==9) logical=Focus::unknown;
+        CHECK(!focus.pointer_during_tick(sample,logical,motion,guard));
+        CHECK(guard.confirm(before)==ConfirmDecision::block);
+        CHECK(!focus.selection_during_tick(at,FocusMotion::stationary).enabled);
+    }
+
+    CHECK(focus.anchor(at,Focus::stock));
+    {
+        const auto tick=guard.begin(focus.selection(at));
+        CHECK(focus.begin(at));
+        RowConfirmation wrong(Root{99,29},layout,shared.cursor,shared.action);
+        CHECK(!focus.pointer_during_tick(mod,Focus::mods,FocusMotion::stationary,wrong));
+        CHECK(guard.confirm({})==ConfirmDecision::block);
+    }
+    CHECK(focus.anchor(at,Focus::stock));
+    {
+        const auto tick=guard.begin(focus.selection(at));
+        CHECK(focus.begin(at));
+        std::thread foreign([&]{
+            CHECK(!focus.pointer_during_tick(mod,Focus::mods,FocusMotion::stationary,guard));
+        });
+        foreign.join();
+        CHECK(focus.pointer_during_tick(mod,Focus::mods,FocusMotion::stationary,guard));
+        const auto chosen=focus.selection_during_tick(mod,FocusMotion::stationary);
+        CHECK(guard.confirm(chosen)==ConfirmDecision::mods);
+        CHECK(!focus.pointer_during_tick(mod,Focus::stock,FocusMotion::stationary,guard));
+    }
+    focus.invalidate();
+    CHECK(focus.anchor(at,Focus::stock));
+    {
+        const auto tick=guard.begin(focus.selection(at));
+        CHECK(focus.begin(at));
+        const auto nested=guard.begin({});
+        CHECK(!focus.pointer_during_tick(mod,Focus::mods,FocusMotion::stationary,guard));
+        CHECK(guard.confirm({})==ConfirmDecision::block);
+    }
+}
+
 void refusals_and_reentry() {
     const auto a=stock[0].pair, shared=stock[1].pair, b=stock[2].pair;
     const auto before=observation(a), native=observation(shared);
@@ -275,6 +359,7 @@ int main(int argc,char** argv) {
     if (scenario=="exhaustive") exhaustive();
     else if (scenario=="repeats") repeats_and_confirmation();
     else if (scenario=="in-tick") in_tick_confirmation();
+    else if (scenario=="pointer-in-tick") pointer_in_tick();
     else if (scenario=="refuse") refusals_and_reentry();
     else CHECK(false);
 }

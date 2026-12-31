@@ -61,8 +61,8 @@ public:
             return ConfirmDecision::block;
         delivered_=true;
 
-        // If navigation has not settled at tick entry, no decision from that
-        // frame is safe. The adapter may let stock navigation settle next tick.
+        // Compare with tick entry or the last independently verified pointer
+        // hit. Unsettled navigation must not authorize a confirmation.
         if (!known(now) || before_.focus!=now.focus || before_.cursor!=now.cursor ||
             before_.action!=now.action) return ConfirmDecision::block;
 
@@ -78,6 +78,18 @@ public:
     }
 
 private:
+    friend class SystemRowFocus;
+    // Only SystemRowFocus may re-anchor a confirmation after a verified
+    // pointer hit. A failed or late observation blocks the rest of the tick.
+    bool record_pointer(const RowSelection& selected) noexcept {
+        if (!on_owner()) return false;
+        if (retired_ || depth_!=1 || delivered_ || ambiguous_ || !known(selected)) {
+            if (depth_) ambiguous_=true;
+            return false;
+        }
+        before_=selected;
+        return true;
+    }
     bool on_owner() const noexcept {return std::this_thread::get_id()==owner_;}
     bool matches(Root root,std::uintptr_t layout) const noexcept {
         return root_.generation && root_.borrowed && layout_ &&
