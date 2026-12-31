@@ -67,19 +67,28 @@ until the host closes any open page and successfully detaches the owner.
 
 ## Loader integration proposal
 
-[Loader source](https://github.com/Shambuwu/NiohNativeModLoader/blob/ab7d42620ed1e7bf81c14118430c9a9adf8d8501/dinput8/dllmain.cpp)
-selects the first lowercase .dll in each immediate mods subdirectory and
-calls LoadLibraryW after a delay. There is no ordered initialization,
-service handoff, widget API or explicit consumer shutdown in that loop.
-Its README names Nioh3.exe. Verify Nioh 2 separately.
+The [v1.0.6 loader source](https://github.com/Shambuwu/NiohNativeModLoader/blob/v1.0.6/dinput8/dllmain.cpp)
+uses the running executable's directory, not a Nioh3.exe filename check.
+The loader README uses Nioh 3 as its setup example. One Nioh 2 test reported
+a passive probe loaded with the matching v1.0.6 DLL, but its selection check
+timed out. That is not proof of toolkit initialization or general compatibility.
 
-Use one DLL per directory. A future optional post-scan loader phase could
-collect successful modules, resolve the provider first, then deliver its
+The loader selects the first lowercase .dll in each immediate mods subdirectory.
+It logs the attempt before calling LoadLibraryW and does not check the result.
+Its startup display appears before the scan, so neither the display nor a
+"Loading mod" log proves initialization. There is no ordered initialization,
+service handoff, widget API or explicit consumer shutdown in that loop.
+
+Use one DLL per directory and keep backups outside mods: renaming a folder
+inside mods does not exclude it from scanning. A future optional post-scan
+loader phase could collect successful modules, resolve the provider first, then deliver its
 query to opt-in consumers on the designated thread outside DllMain.
 Skip absent or incompatible providers. Test reversed load order, failed
 loads and duplicate starts in a Windows harness. Before controlled unload,
 stop events, close views, detach consumers while contexts are live, then
-release the provider last. Without a shutdown contract keep modules loaded
+release the provider last. For the first combined proof, report provider readiness
+and each demo's successful registration before judging menu input. Without a
+shutdown contract keep modules loaded
 for the process lifetime. Never depend on detach notifications for UI work.
 
 ## First native proof (future, authorized offline tests only)
