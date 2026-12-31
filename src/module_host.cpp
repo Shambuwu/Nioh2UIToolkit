@@ -11,6 +11,15 @@
 
 namespace n2host {
 namespace {
+// Foreign exports must not throw across the C ABI. A compatible C++ runtime
+// can still propagate an exception; contain it at the host boundary and
+// quarantine rather than continuing with unknown module state.
+template<class F>
+bool invoke(N2Result& result, F call) noexcept {
+    try { result = call(); return true; }
+    catch (...) { result = N2_FAILURE; return false; }
+}
+
 template<class T>
 T symbol(ModuleHandle module, const char* name) noexcept {
 #ifdef _WIN32
@@ -55,7 +64,8 @@ N2Result ModuleHost::start(const ModuleHandle* modules, std::size_t count) noexc
     phase_ = Phase::starting;
     shutdown_ = shutdown;
     entries_.swap(plan);
-    const auto started = ready();
+    N2Result started;
+    invoke(started, [&] { return ready(); });
     if (started != N2_OK) {
         // A provider that was not cold may belong to another host.
         phase_ = Phase::quarantined;
@@ -63,10 +73,15 @@ N2Result ModuleHost::start(const ModuleHandle* modules, std::size_t count) noexc
     }
 
     const N2Api* api = nullptr;
-    const auto queried = query(N2UI_VERSION, sizeof(N2Api), &api);
+    N2Result queried;
+    if (!invoke(queried, [&] { return query(N2UI_VERSION, sizeof(N2Api), &api); })) {
+        phase_ = Phase::quarantined;
+        return N2_FAILURE;
+    }
     if (queried != N2_OK || !api || api->version != N2UI_VERSION ||
         api->size != sizeof(N2Api) || !api->attach || !api->detach) {
-        const auto stopped = shutdown_();
+        N2Result stopped;
+        invoke(stopped, [&] { return shutdown_(); });
         phase_ = stopped == N2_OK ? Phase::closed : Phase::quarantined;
         if (stopped == N2_OK) shutdown_ = nullptr;
         return queried != N2_OK ? queried : N2_VERSION;
@@ -74,7 +89,10 @@ N2Result ModuleHost::start(const ModuleHandle* modules, std::size_t count) noexc
     api_ = api;
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         auto& e = entries_[i];
-        e.report.result = e.start(query, &e.owner);
+        if (!invoke(e.report.result, [&] { return e.start(query, &e.owner); })) {
+            phase_ = Phase::quarantined;
+            return N2_FAILURE;
+        }
         if ((e.report.result == N2_OK) != (e.owner != 0)) {
             phase_ = Phase::quarantined;
             return N2_FAILURE;
@@ -100,14 +118,16 @@ N2Result ModuleHost::stop() noexcept {
     phase_ = Phase::stopping;
     for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
         if (!it->owner) continue;
-        const auto result = api_->detach(it->owner);
+        N2Result result;
+        invoke(result, [&] { return api_->detach(it->owner); });
         if (result != N2_OK) {
             phase_ = Phase::quarantined;
             return result;
         }
         it->owner = 0;
     }
-    const auto result = shutdown_();
+    N2Result result;
+    invoke(result, [&] { return shutdown_(); });
     if (result != N2_OK) {
         phase_ = Phase::quarantined;
         return result;

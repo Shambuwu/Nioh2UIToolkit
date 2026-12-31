@@ -170,7 +170,8 @@ if(BUILD_TESTING)
   host_scenario(incompatible old_provider)
   host_scenario(duplicate-consumer test_provider test_hints duplicate_hints test_palette)
   host_scenario(duplicate-owner fault_provider fault_consumer second_fault_consumer)
-  foreach(case_name detach-failure shutdown-failure ready-failure bad-table
+  foreach(case_name throw-ready throw-query throw-start throw-detach throw-shutdown throw-invalid-shutdown
+                    detach-failure shutdown-failure ready-failure bad-table
                     bad-table-shutdown-failure malformed-empty malformed-owner
                     bad-version bad-size bad-attach bad-detach)
     host_scenario(${case_name} fault_provider fault_consumer)
