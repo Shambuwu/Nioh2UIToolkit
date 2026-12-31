@@ -7,6 +7,9 @@ inline N2Result connect(N2Query query, const N2Mod &mod, N2Owner &owner) noexcep
     const N2Api *api = nullptr;
     auto result = query(N2UI_VERSION, sizeof(N2Api), &api);
     if (result != N2_OK) return result;
+    // A provider must return the complete v1 table before it can be used.
+    if (!api || api->version != N2UI_VERSION || api->size != sizeof(N2Api) ||
+        !api->attach || !api->detach) return N2_VERSION;
     return api->attach(&mod, &owner);
 }
 
