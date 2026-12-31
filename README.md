@@ -126,6 +126,10 @@ Failed consumers with no owner are isolated. Missing/duplicate providers
 are rejected before startup. Call `stop()` on the same thread after closing
 active views and retiring any native rows; it detaches in reverse order
 before provider shutdown.
+Foreign exports must not throw across the C ABI. The host also catches C++
+exceptions that reach it through a compatible runtime and quarantines the
+module set. This does not contain access violations, process crashes, or
+exceptions already terminated by a noexcept boundary.
 If ownership is uncertain or shutdown fails, the host enters
 `Phase::quarantined`: keep the modules and host alive until process exit.
 The bridge never calls FreeLibrary. Even after a successful stop, unrelated

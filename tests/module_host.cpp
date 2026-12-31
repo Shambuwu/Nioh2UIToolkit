@@ -43,6 +43,29 @@ int main(int argc, char** argv) {
     } else if (scenario == "incompatible") {
         CHECK(host.start(handles.data(), handles.size()) == N2_VERSION);
         CHECK(host.phase() == n2host::Phase::closed);
+    } else if (scenario == "throw-ready" || scenario == "throw-query" ||
+               scenario == "throw-start" || scenario == "throw-detach" ||
+               scenario == "throw-shutdown" || scenario == "throw-invalid-shutdown") {
+        CHECK(modules.size() == 2);
+        can_close = false;
+        auto provider_fault = modules[0].get<SetFault>("n2_test_fault_v1");
+        auto consumer_fault = modules[1].get<SetFault>("n2_test_fault_v1");
+        CHECK(provider_fault && consumer_fault);
+        if (scenario == "throw-ready") provider_fault(11);
+        if (scenario == "throw-query") provider_fault(12);
+        if (scenario == "throw-start") consumer_fault(13);
+        if (scenario == "throw-detach") provider_fault(14);
+        if (scenario == "throw-shutdown") provider_fault(15);
+        if (scenario == "throw-invalid-shutdown") provider_fault(16);
+        const auto result = host.start(handles.data(), handles.size());
+        if (scenario == "throw-detach" || scenario == "throw-shutdown") {
+            CHECK(result == N2_OK);
+            CHECK(host.stop() == N2_FAILURE);
+        } else {
+            CHECK(result == (scenario == "throw-invalid-shutdown" ? N2_VERSION : N2_FAILURE));
+        }
+        CHECK(host.phase() == n2host::Phase::quarantined);
+        CHECK(host.stop() == N2_BUSY);
     } else if (scenario == "detach-failure" || scenario == "shutdown-failure" ||
                scenario == "ready-failure" || scenario == "bad-table" ||
                scenario == "bad-table-shutdown-failure" ||

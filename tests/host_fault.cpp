@@ -11,6 +11,7 @@ N2Result attach(const N2Mod*, N2Owner* owner) {
     return N2_OK;
 }
 N2Result detach(N2Owner owner) {
+    if (fault == 14) throw 14;
     if (fault == 1) return N2_FAILURE;
     return owner ? N2_OK : N2_INVALID;
 }
@@ -23,6 +24,7 @@ N2_ENTRY void N2_CALL n2_test_fault_v1(uint32_t value) { fault = value; }
 
 #ifdef N2_FAULT_PROVIDER
 N2_ENTRY N2Result N2_CALL n2_ready_v1() {
+    if (fault == 11) throw 11;
     if (fault == 3 || ready) return N2_BUSY;
     ready = true;
     return N2_OK;
@@ -31,8 +33,9 @@ N2_ENTRY N2Result N2_CALL n2_provider_query(uint32_t version, uint32_t size,
                                           const N2Api** out) {
     if (!out) return N2_INVALID;
     *out = nullptr;
+    if (fault == 12) throw 12;
     if (!ready || version != N2UI_VERSION || size != sizeof(N2Api)) return N2_VERSION;
-    if (fault == 4 || fault == 5) return N2_OK;
+    if (fault == 4 || fault == 5 || fault == 16) return N2_OK;
     if (fault >= 7 && fault <= 10) {
         malformed = api;
         if (fault == 7) ++malformed.version;
@@ -44,6 +47,7 @@ N2_ENTRY N2Result N2_CALL n2_provider_query(uint32_t version, uint32_t size,
     return N2_OK;
 }
 N2_ENTRY N2Result N2_CALL n2_shutdown_v1() {
+    if (fault == 15 || fault == 16) throw 15;
     if (fault == 2 || fault == 5) return N2_FAILURE;
     ready = false;
     return N2_OK;
@@ -51,6 +55,7 @@ N2_ENTRY N2Result N2_CALL n2_shutdown_v1() {
 #else
 N2_ENTRY N2Result N2_CALL n2_start_v1(N2Query query, N2Owner* owner) {
     if (!query || !owner) return N2_INVALID;
+    if (fault == 13) { *owner = 42; throw 13; }
     if (fault == 1) return N2_OK; // Violates the success/owner contract.
     if (fault == 2) { *owner = 42; return N2_FAILURE; }
     const N2Api* api = nullptr;
