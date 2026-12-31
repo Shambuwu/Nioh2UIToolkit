@@ -200,3 +200,13 @@ if(BUILD_TESTING)
     "$<TARGET_FILE:loader_fixture>" "$<TARGET_FILE:invalid_mod>"
     "$<TARGET_FILE:test_provider>" "$<TARGET_FILE:test_hints>" "$<TARGET_FILE:test_palette>")
 endif()
+
+# Exercise the exported entry points as a consumer host would, including
+# malformed queries. These examples are also useful starting points for mods.
+if(BUILD_TESTING)
+  add_executable(check_example_inputs tests/example_inputs.cpp)
+  target_link_libraries(check_example_inputs PRIVATE n2sdk ${CMAKE_DL_LIBS})
+  add_dependencies(check_example_inputs test_hints test_palette)
+  add_test(NAME example_entry_inputs COMMAND check_example_inputs
+    "$<TARGET_FILE:test_hints>" "$<TARGET_FILE:test_palette>")
+endif()
