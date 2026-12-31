@@ -1,36 +1,9 @@
-#include "n2module.h"
-#include <cstdio>
-#include <cstdlib>
+#include "module.hpp"
 #include <string>
 #include <vector>
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
 
-#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "%d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 using Probe = uint32_t (N2_CALL *)(void);
 using Event = N2Result (N2_CALL *)(N2Owner, const char *, const char *, uint32_t);
-
-struct Module {
-#ifdef _WIN32
-    HMODULE handle;
-    explicit Module(const char *path) : handle(LoadLibraryA(path)) {}
-    template<class T> T get(const char *key) {
-        return reinterpret_cast<T>(GetProcAddress(handle, key));
-    }
-    void close() { CHECK(FreeLibrary(handle)); }
-#else
-    void *handle;
-    explicit Module(const char *path) : handle(dlopen(path, RTLD_NOW | RTLD_LOCAL)) {}
-    template<class T> T get(const char *key) {
-        return reinterpret_cast<T>(dlsym(handle, key));
-    }
-    void close() { CHECK(dlclose(handle) == 0); }
-#endif
-    N2Owner owner = 0;
-};
 
 N2Result run(std::vector<Module> &modules, const std::string &scenario) {
     Module *provider = nullptr;

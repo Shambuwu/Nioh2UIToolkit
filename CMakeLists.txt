@@ -117,3 +117,17 @@ if(BUILD_TESTING)
   add_test(NAME system_row_focus_repeats COMMAND check_system_row_focus repeats)
   add_test(NAME system_row_focus_refusals COMMAND check_system_row_focus refuse)
 endif()
+
+# A consumer can build against the v1 headers without linking the provider.
+add_library(demo_multipage MODULE EXCLUDE_FROM_ALL examples/multipage.cpp)
+target_link_libraries(demo_multipage PRIVATE n2sdk)
+set_target_properties(demo_multipage PROPERTIES CXX_VISIBILITY_PRESET hidden)
+
+if(BUILD_TESTING)
+  add_executable(check_multipage tests/multipage.cpp)
+  target_link_libraries(check_multipage PRIVATE n2service ${CMAKE_DL_LIBS})
+  add_dependencies(check_multipage demo_multipage)
+  add_test(NAME example_multipage COMMAND ${CMAKE_COMMAND}
+    "-DHOST=$<TARGET_FILE:check_multipage>" "-DMODULE=$<TARGET_FILE:demo_multipage>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/multipage.cmake")
+endif()
