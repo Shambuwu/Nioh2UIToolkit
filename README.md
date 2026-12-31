@@ -46,6 +46,7 @@ until the host closes any open page and successfully detaches the owner.
 
 - Pass N2UI_VERSION and sizeof(N2Api) to the supplied query. Both must match
   exactly. Keep v1 layouts frozen. Future incompatible layouts need a new version.
+  The C++ connect helper also rejects a missing or incomplete provider table.
 - Serialize calls on one host thread. Initialize each owner to zero. Attach
   all pages at once. Failure leaves the owner and live registry unchanged.
 - IDs use 1–64 bytes from [a-z0-9._-]. Mods are unique globally, pages within
