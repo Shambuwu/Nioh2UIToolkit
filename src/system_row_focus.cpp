@@ -106,6 +106,15 @@ void SystemRowFocus::invalidate() noexcept {
     if (on_owner()) fail();
 }
 
+RowSelection SystemRowFocus::selection_during_tick(const FocusObservation& actual,
+                                                   FocusMotion consumed) noexcept {
+    if (!on_owner() || phase_!=Phase::observing || consumed!=FocusMotion::stationary ||
+        !matches(actual)) return {};
+    const auto& entry=order_[current_];
+    if (!(entry.pair==actual.pair)) return {};
+    return {root_,layout_,entry.pair.cursor,entry.pair.action,entry.focus,true};
+}
+
 RowSelection SystemRowFocus::selection(const FocusObservation& actual) noexcept {
     if (!on_owner() || phase_!=Phase::stable) return {};
     const auto& entry=order_[current_];
