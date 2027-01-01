@@ -216,6 +216,15 @@ test harness with assertions for the known samples, not a general loader.
 
 ## System menu proof gates
 
+Static inspection of one saved build found a table pairing UI names with
+addresses in the executable section. It includes `UI::OpenCommonChoice2Item`
+through `UI::OpenCommonChoice8Item`, `UI::GetLastCommonChoiceItem`,
+`UI::IsOpenCommonChoice`, `UI::CloseCommonChoice`, and
+`UI::SetCommonWindowInitCursor`. This suggests a stock choice-window route,
+not a verified API for adding a System row. The sampled on-disk code could
+not be decoded reliably, so signatures, ownership, focus and cleanup remain
+unproven. Do not call these entries or infer their ABI from their names.
+
 Changing an existing layout position demonstrates placement only. Keep the
 stock System rows, bounds and focus sequence as a baseline. Do not infer
 additional row capacity, text ownership, event routing or allocation from
