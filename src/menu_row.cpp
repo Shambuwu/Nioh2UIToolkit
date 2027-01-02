@@ -39,8 +39,16 @@ RowResult dispose(bool failed) noexcept {
 
 bool row_in_use() noexcept { return row.handle || row.uncertain; }
 
+// Checked under the same service lock as show. This never creates a row.
+bool permits_child(RowBackend& b, Root root) noexcept {
+    return row.shown && !row.uncertain && row.backend==&b &&
+           row.root.generation==root.generation && row.root.borrowed==root.borrowed &&
+           b.permits(root,RowEvent::visible_tick);
+}
+
 // Called only under the registry mutation guard.
-RowResult update_row(RowBackend& b, Root root, RowEvent event, bool requested) noexcept {
+RowResult update_row(RowBackend& b, Root root, RowEvent event, bool requested,
+                     bool (*close_child)(Root) noexcept) noexcept {
     if (row.uncertain) return RowResult::uncertain;
     if (!root.borrowed || !root.generation) return RowResult::refused;
     if (root.generation <= retired)
@@ -49,6 +57,11 @@ RowResult update_row(RowBackend& b, Root root, RowEvent event, bool requested) n
                         row.root.borrowed!=root.borrowed)) return RowResult::refused;
     if (!b.permits(root,event)) return RowResult::refused;
     if (event==RowEvent::before_destroy) {
+        // Never close a page for a refused, stale or unrelated event.
+        if (!close_child(root)) {
+            row.uncertain=true;
+            return RowResult::uncertain;
+        }
         retired=root.generation;
         return dispose(false);
     }

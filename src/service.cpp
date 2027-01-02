@@ -2,7 +2,8 @@
 #include "menu_row.hpp"
 namespace host {
 bool row_in_use() noexcept;
-RowResult update_row(RowBackend&, Root, RowEvent, bool) noexcept;
+bool permits_child(RowBackend&, Root) noexcept;
+RowResult update_row(RowBackend&, Root, RowEvent, bool, bool (*)(Root) noexcept) noexcept;
 }
 #include "service.hpp"
 #include <utility>
@@ -18,9 +19,29 @@ N2Owner next_owner = 1;
 bool busy = false;
 bool closed = false;
 host::Ticket active;
+host::Root parent{}; // zero generation for an independent visit
 host::PageBackend* presenter=nullptr;
 uint64_t next_visit=1;
 bool uncertain=false;
+
+void clear_visit() noexcept {
+    active={};
+    presenter=nullptr;
+    parent={};
+}
+
+// update_row has validated the live row, backend and destruction phase.
+// A failed teardown cannot safely be retried once the parent may be gone.
+bool close_child(host::Root root) noexcept {
+    if (!parent.generation) return true;
+    if (uncertain || root.generation!=parent.generation || root.borrowed!=parent.borrowed ||
+        !presenter || presenter->hide(active)!=host::Effect::committed) {
+        uncertain=true;
+        return false;
+    }
+    clear_visit();
+    return true;
+}
 
 bool valid(const char *s, bool id = false) {
     if (!s || !*s) return false;
@@ -149,7 +170,7 @@ host::RowResult host::system_row(RowBackend& backend, Root root, RowEvent event)
     // quarantined registrations must not keep an empty Mods row visible.
     bool requested=active.owner!=0;
     for (const auto& item : entries) requested=requested || !item.second.quarantined;
-    const auto result=update_row(backend,root,event,requested);
+    const auto result=update_row(backend,root,event,requested,close_child);
     busy=false;
     return result;
 }
@@ -165,7 +186,8 @@ bool matches(const host::Ticket& t) {
 }
 }
 
-N2Result host::open_page(PageBackend& backend, Ticket request) noexcept try {
+namespace host {
+static N2Result open_visit(PageBackend& backend, Ticket request, RowBackend* row, Root root) noexcept try {
     if (closed || busy || active.owner) return N2_BUSY;
     if (request.visit || !next_visit) return N2_INVALID;
     auto e=entries.find(request.owner);
@@ -177,13 +199,24 @@ N2Result host::open_page(PageBackend& backend, Ticket request) noexcept try {
     request.visit=next_visit++;
     const PageView view{request,it->second};
     BusyScope lock;
+    if (row && !permits_child(*row,root)) return N2_BUSY;
     auto effect=backend.show(view);
     if (effect==Effect::unchanged) return N2_FAILURE;
     active=std::move(request);
     presenter=&backend;
+    parent=root;
     uncertain=effect!=Effect::committed;
     return uncertain ? N2_FAILURE : N2_OK;
 } catch (...) { return N2_FAILURE; }
+
+N2Result open_page(PageBackend& backend, Ticket request) noexcept {
+    return open_visit(backend,std::move(request),nullptr,{});
+}
+
+N2Result open_system_page(RowBackend& row, Root root, PageBackend& backend, Ticket request) noexcept {
+    return open_visit(backend,std::move(request),&row,root);
+}
+} // namespace host
 
 N2Result host::current_page(const Ticket& t, PageView& out) noexcept try {
     if (closed || busy || uncertain) return N2_BUSY;
@@ -210,8 +243,7 @@ N2Result host::back(PageBackend& backend, const Ticket& t) noexcept {
         uncertain=effect!=Effect::unchanged;
         return N2_FAILURE;
     }
-    active={};
-    presenter=nullptr;
+    clear_visit();
     return N2_OK;
 }
 

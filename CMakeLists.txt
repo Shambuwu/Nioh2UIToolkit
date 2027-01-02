@@ -87,6 +87,14 @@ if(BUILD_TESTING)
   foreach(case_name normal reverse unknown_show unknown_hide)
     add_test(NAME page_${case_name} COMMAND check_pages ${case_name})
   endforeach()
+
+  add_executable(check_system_page tests/system_page.cpp src/provider.cpp)
+  target_link_libraries(check_system_page PRIVATE n2service)
+  foreach(case_name bound independent after-back no-page wrong-root suspended
+                    unchanged-show unknown-show unchanged-hide unknown-hide
+                    unknown-back row-hide row-release)
+    add_test(NAME system_page_${case_name} COMMAND check_system_page ${case_name})
+  endforeach()
 endif()
 
 if(BUILD_TESTING)
