@@ -152,9 +152,13 @@ set_target_properties(demo_multipage PROPERTIES CXX_VISIBILITY_PRESET hidden)
 if(BUILD_TESTING)
   add_executable(check_multipage tests/multipage.cpp)
   target_link_libraries(check_multipage PRIVATE n2service ${CMAKE_DL_LIBS})
-  add_dependencies(check_multipage demo_multipage)
+  add_dependencies(check_multipage demo_multipage test_palette)
   add_test(NAME example_multipage COMMAND ${CMAKE_COMMAND}
     "-DHOST=$<TARGET_FILE:check_multipage>" "-DMODULE=$<TARGET_FILE:demo_multipage>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/multipage.cmake")
+  add_test(NAME example_page_switch COMMAND ${CMAKE_COMMAND}
+    "-DHOST=$<TARGET_FILE:check_multipage>" "-DMODULE=$<TARGET_FILE:demo_multipage>"
+    "-DPALETTE=$<TARGET_FILE:test_palette>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/multipage.cmake")
 endif()
 

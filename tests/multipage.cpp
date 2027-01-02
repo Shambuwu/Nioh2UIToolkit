@@ -34,11 +34,78 @@ void expect_controls(const host::PageView& view, const char* title,
     CHECK(view.data.controls.at("mode").choices == choices);
     CHECK(view.data.controls.at("apply").kind == N2_BUTTON);
 }
+
+void switch_examples(Module& settings, const N2Api& api, const char* path) {
+    using namespace host;
+    Module palette(path);
+    CHECK(palette.handle);
+    const auto start = palette.get<N2Start>("n2_start_v1");
+    const auto applied = palette.get<uint32_t (N2_CALL *)(void)>("test_palette");
+    CHECK(start && applied && start(n2_query, &palette.owner) == N2_OK);
+    CHECK(palette.owner && palette.owner != settings.owner && applied() == 0);
+
+    Screen screen;
+    std::vector<Ticket> pages;
+    CHECK(catalogue(pages) == N2_OK && pages.size() == 3);
+    const auto colors = pages[0], hints = pages[1], alerts = pages[2];
+    CHECK(colors.mod == "demo.palette" && colors.owner == palette.owner && colors.page == "main");
+    CHECK(hints.owner == settings.owner && hints.page == "hints");
+    CHECK(alerts.owner == settings.owner && alerts.page == "alerts");
+
+    CHECK(open_page(screen, hints) == N2_OK);
+    const auto first = screen.shown.key;
+    CHECK(activate(first, "enabled", 1) == N2_OK);
+    CHECK(activate(first, "mode", 1) == N2_OK);
+    CHECK(activate(first, "apply", 0) == N2_OK);
+    CHECK(switch_page(screen, first, alerts) == SwitchResult::switched);
+    const auto second = screen.shown.key;
+    CHECK(second.page == alerts.page && second.visit && second.visit != first.visit);
+    CHECK(activate(first, "apply", 0) == N2_MISSING);
+    CHECK(activate(second, "apply", 0) == N2_OK);
+    CHECK(activate(second, "enabled", 0) == N2_OK);
+    CHECK(activate(second, "mode", 2) == N2_OK);
+    CHECK(activate(second, "apply", 0) == N2_OK);
+
+    // All three pages use "mode" and "apply". Only Palette can commit a color.
+    CHECK(switch_page(screen, second, colors) == SwitchResult::switched);
+    const auto color = screen.shown.key;
+    CHECK(color.owner == palette.owner && color.visit && color.visit != second.visit);
+    CHECK(api.detach(palette.owner) == N2_BUSY);
+    CHECK(activate(color, "mode", 1) == N2_OK && applied() == 0);
+    CHECK(activate(second, "apply", 0) == N2_MISSING && applied() == 0);
+    CHECK(activate(color, "apply", 0) == N2_OK && applied() == 1);
+    CHECK(activate(color, "mode", 0) == N2_OK);
+
+    CHECK(switch_page(screen, color, hints) == SwitchResult::switched);
+    const auto again = screen.shown.key;
+    CHECK(again.owner == first.owner && again.page == first.page && again.visit != first.visit);
+    expect_settings(screen.shown, true, 1);
+    CHECK(switch_page(screen, first, alerts) == SwitchResult::refused);
+    CHECK(back(screen, color) == N2_MISSING);
+    CHECK(activate(first, "mode", 0) == N2_MISSING);
+    CHECK(activate(color, "apply", 0) == N2_MISSING);
+    CHECK(activate(again, "apply", 0) == N2_OK && applied() == 1);
+
+    CHECK(switch_page(screen, again, colors) == SwitchResult::switched);
+    const auto last = screen.shown.key;
+    CHECK(last.owner == palette.owner && last.visit != color.visit);
+    CHECK(api.detach(settings.owner) == N2_OK);
+    settings.close();
+    CHECK(switch_page(screen, last, hints) == SwitchResult::refused);
+    CHECK(activate(again, "apply", 0) == N2_MISSING);
+    CHECK(activate(color, "apply", 0) == N2_MISSING && applied() == 1);
+    CHECK(activate(last, "apply", 0) == N2_OK && applied() == 0);
+    CHECK(back(screen, last) == N2_OK && !screen.shown.key.visit);
+    CHECK(api.detach(palette.owner) == N2_OK);
+    palette.close();
+    CHECK(activate(last, "apply", 0) == N2_MISSING);
+    CHECK(catalogue(pages) == N2_OK && pages.empty() && close_if_idle());
+}
 }
 
 int main(int argc, char** argv) {
     using namespace host;
-    CHECK(argc == 2);
+    CHECK(argc == 2 || argc == 3);
     Module mod(argv[1]);
     CHECK(mod.handle);
     const auto start = mod.get<N2Start>("n2_start_v1");
@@ -48,6 +115,10 @@ int main(int argc, char** argv) {
     CHECK(n2_query(N2UI_VERSION, sizeof(N2Api), &api) == N2_OK);
     CHECK(start(n2_query, nullptr) == N2_INVALID);
     CHECK(start(n2_query, &mod.owner) == N2_OK && mod.owner);
+    if (argc == 3) {
+        switch_examples(mod, *api, argv[2]);
+        return 0;
+    }
 
     Screen screen;
     PageView current;
