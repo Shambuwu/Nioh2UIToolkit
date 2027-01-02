@@ -27,6 +27,11 @@ N2Result open_page(PageBackend&, Ticket request) noexcept;
 // presenter must support hide without reactivating a parent being destroyed.
 // Keep both backends alive on uncertainty. Ordinary open_page stays independent.
 N2Result open_system_page(RowBackend&, Root, PageBackend&, Ticket request) noexcept;
+// Switching retains the presenter and parent. The presenter copies the new
+// ticket during show(). A committed hide permanently expires the old ticket.
+enum class SwitchResult { refused, unchanged, switched, closed, uncertain };
+[[nodiscard]] SwitchResult switch_page(PageBackend&, const Ticket& from,
+                                       const Ticket& request) noexcept;
 N2Result current_page(const Ticket&, PageView&) noexcept;
 N2Result activate(const Ticket&, const std::string& control, uint32_t value) noexcept;
 N2Result back(PageBackend&, const Ticket&) noexcept;

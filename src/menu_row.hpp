@@ -8,7 +8,8 @@ struct Root {
     std::uint64_t generation;
     std::uintptr_t borrowed;
 };
-enum class RowEvent { visible_tick, suspend, before_destroy };
+// switch_child is a permits() query only, never a system_row event.
+enum class RowEvent { visible_tick, suspend, before_destroy, switch_child };
 enum class RowResult { empty, pending, visible, hidden, refused, failed, uncertain };
 enum class Preparation { waiting, ready, failed };
 

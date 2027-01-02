@@ -95,6 +95,13 @@ if(BUILD_TESTING)
                     unknown-back row-hide row-release)
     add_test(NAME system_page_${case_name} COMMAND check_system_page ${case_name})
   endforeach()
+
+  add_executable(check_page_switch tests/page_switch.cpp)
+  target_link_libraries(check_page_switch PRIVATE n2service)
+  foreach(case_name suspended visible round-trip cross independent refusals
+                    hide-unchanged hide-unknown show-unchanged show-unknown failed-suspend)
+    add_test(NAME page_switch_${case_name} COMMAND check_page_switch ${case_name})
+  endforeach()
 endif()
 
 if(BUILD_TESTING)
