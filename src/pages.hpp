@@ -1,5 +1,6 @@
 #pragma once
 #include "service.hpp"
+#include "menu_row.hpp"
 
 namespace host {
 // Stable address within a mod. Owner and visit invalidate queued input.
@@ -21,6 +22,11 @@ struct PageBackend {
 // Single host thread. Backend must outlive its active visit.
 N2Result catalogue(std::vector<Ticket>& out) noexcept;
 N2Result open_page(PageBackend&, Ticket request) noexcept;
+// Opt in only for a child of the currently visible System row. On accepted
+// before_destroy the service hides this visit before touching the row. The
+// presenter must support hide without reactivating a parent being destroyed.
+// Keep both backends alive on uncertainty. Ordinary open_page stays independent.
+N2Result open_system_page(RowBackend&, Root, PageBackend&, Ticket request) noexcept;
 N2Result current_page(const Ticket&, PageView&) noexcept;
 N2Result activate(const Ticket&, const std::string& control, uint32_t value) noexcept;
 N2Result back(PageBackend&, const Ticket&) noexcept;

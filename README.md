@@ -75,6 +75,26 @@ until the host closes any open page and successfully detaches the owner.
   owners (unknown handles throw std::out_of_range). The test host tracks
   owners explicitly. Persistence and automatic unloading are out of scope.
 
+## System child pages (internal host)
+
+Use `host::open_system_page(row, root, presenter, request)` only for a child
+of the currently visible System row. The service checks the row backend,
+root generation, borrowed identity and permission to use the visible row.
+`open_page` creates an independent visit. Suspending the row leaves a child
+visit open.
+
+On the UI thread, stop incoming and queued input before sending
+`before_destroy` for the exact live root. Keep both backends and the root
+valid through the call. An authorized teardown closes the bound visit and
+invalidates its ticket before releasing the row. The presenter must hide
+without restoring focus to a departing root. Restore focus separately after
+ordinary Back. Route page actions through `activate` with the visit ticket.
+
+A refused event does not authorize cleanup. If the child cannot be confirmed
+closed during teardown, the service blocks input and retains the row without
+retrying the hide. On uncertainty keep backends and modules alive and stop
+routing events. These rules rely on adapter-supplied lifetime guarantees.
+
 ## Loader integration proposal
 
 The [v1.0.6 loader source](https://github.com/Shambuwu/NiohNativeModLoader/blob/v1.0.6/dinput8/dllmain.cpp)
