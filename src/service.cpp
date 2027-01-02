@@ -3,9 +3,11 @@
 namespace host {
 bool row_in_use() noexcept;
 bool permits_child(RowBackend&, Root) noexcept;
+bool permits_child_switch(Root) noexcept;
 RowResult update_row(RowBackend&, Root, RowEvent, bool, bool (*)(Root) noexcept) noexcept;
 }
 #include "service.hpp"
+#include <type_traits>
 #include <utility>
 
 namespace {
@@ -187,8 +189,7 @@ bool matches(const host::Ticket& t) {
 }
 
 namespace host {
-static N2Result open_visit(PageBackend& backend, Ticket request, RowBackend* row, Root root) noexcept try {
-    if (closed || busy || active.owner) return N2_BUSY;
+static N2Result prepare_visit(Ticket& request, PageView& view) {
     if (request.visit || !next_visit) return N2_INVALID;
     auto e=entries.find(request.owner);
     if (e==entries.end() || e->second.model.id!=request.mod) return N2_MISSING;
@@ -197,7 +198,15 @@ static N2Result open_visit(PageBackend& backend, Ticket request, RowBackend* row
     auto it=pages.find(request.page);
     if (it==pages.end()) return N2_MISSING;
     request.visit=next_visit++;
-    const PageView view{request,it->second};
+    view={request,it->second};
+    return N2_OK;
+}
+
+static N2Result open_visit(PageBackend& backend, Ticket request, RowBackend* row, Root root) noexcept try {
+    if (closed || busy || active.owner) return N2_BUSY;
+    PageView view;
+    const auto result=prepare_visit(request,view);
+    if (result!=N2_OK) return result;
     BusyScope lock;
     if (row && !permits_child(*row,root)) return N2_BUSY;
     auto effect=backend.show(view);
@@ -216,6 +225,39 @@ N2Result open_page(PageBackend& backend, Ticket request) noexcept {
 N2Result open_system_page(RowBackend& row, Root root, PageBackend& backend, Ticket request) noexcept {
     return open_visit(backend,std::move(request),&row,root);
 }
+
+SwitchResult switch_page(PageBackend& backend, const Ticket& from, const Ticket& request) noexcept try {
+    if (busy || closed) return SwitchResult::refused;
+    if (uncertain) return SwitchResult::uncertain;
+    if (presenter!=&backend || !matches(from) ||
+        (request.owner==active.owner && request.page==active.page)) return SwitchResult::refused;
+    const auto source=entries.find(active.owner);
+    if (source==entries.end() || source->second.quarantined) return SwitchResult::refused;
+
+    // Copy everything before hide, including a request that might alias UI state.
+    Ticket next=request;
+    PageView view;
+    if (prepare_visit(next,view)!=N2_OK) return SwitchResult::refused;
+    BusyScope lock;
+    if (parent.generation && !permits_child_switch(parent)) return SwitchResult::refused;
+
+    // Nothing after the first backend effect may throw and report "refused".
+    static_assert(std::is_nothrow_move_assignable_v<Ticket>);
+    const auto hidden=backend.hide(active);
+    if (hidden==Effect::unchanged) return SwitchResult::unchanged;
+    if (hidden!=Effect::committed) {
+        uncertain=true; // Source may still be visible. Never try to show the target.
+        return SwitchResult::uncertain;
+    }
+    const auto shown=backend.show(view);
+    if (shown==Effect::unchanged) {
+        clear_visit(); // Confirmed empty. Never resurrect an expired visit.
+        return SwitchResult::closed;
+    }
+    active=std::move(next); // Retain the new owner even if show was ambiguous.
+    uncertain=shown!=Effect::committed;
+    return uncertain ? SwitchResult::uncertain : SwitchResult::switched;
+} catch (...) { return SwitchResult::refused; }
 } // namespace host
 
 N2Result host::current_page(const Ticket& t, PageView& out) noexcept try {

@@ -95,6 +95,35 @@ closed during teardown, the service blocks input and retains the row without
 retrying the hide. On uncertainty keep backends and modules alive and stop
 routing events. These rules rely on adapter-supplied lifetime guarantees.
 
+### Switching an active page (internal host)
+
+Call `switch_page(presenter, currentTicket, catalogueRequest)` on the host UI
+thread with a different registered page and an unvisited request. Use the
+presenter that owns the current visit. Requests may cross mod owners, even
+when their local page IDs match. A System child keeps its parent even
+while the row is suspended. An independent page stays independent. There is
+no native tab rendering or input handling here.
+
+For a bound visit, the row backend must authorize `RowEvent::switch_child`
+through `permits` for the exact live root throughout hide and show. This is a
+permission query only. Never send it to `system_row`. Stop queued input while
+switching. Hide must leave the parent untouched and confirm removal of the old
+view and all its references before show runs. Copy the new ticket during show.
+Only route actions via `activate` with a committed ticket. Never retain references
+to the arguments. Both backend operations must be synchronous and nonthrowing.
+
+| SwitchResult | Host action |
+|---|---|
+| refused | No page operation ran. Check the request, current visit and lifecycle before proceeding. |
+| unchanged | Hide confirmed no change. Keep the original visit. |
+| switched | Use the fresh ticket for the new page. The previous ticket has expired. |
+| closed | Hide committed and show confirmed no change. Both tickets are invalid. Return to the parent only when authorized. |
+| uncertain | Stop input and keep the host and backends alive. The service blocks routing and retains the source owner on ambiguous hide or the destination owner on ambiguous show. Do not retry. |
+
+Use `Effect::unchanged` only when the operation had no effect. Use
+`Effect::unknown` whenever a partial change or outstanding reference is possible.
+There is no automatic reopen after a committed hide.
+
 ## Loader integration proposal
 
 The [v1.0.6 loader source](https://github.com/Shambuwu/NiohNativeModLoader/blob/v1.0.6/dinput8/dllmain.cpp)

@@ -46,11 +46,20 @@ bool permits_child(RowBackend& b, Root root) noexcept {
            b.permits(root,RowEvent::visible_tick);
 }
 
+// A suspended row retains its lease. Ask about the child operation directly
+// without treating the row as visible or sending another suspend.
+bool permits_child_switch(Root root) noexcept {
+    return row.handle && !row.uncertain && row.backend &&
+           row.root.generation==root.generation && row.root.borrowed==root.borrowed &&
+           row.backend->permits(root,RowEvent::switch_child);
+}
+
 // Called only under the registry mutation guard.
 RowResult update_row(RowBackend& b, Root root, RowEvent event, bool requested,
                      bool (*close_child)(Root) noexcept) noexcept {
     if (row.uncertain) return RowResult::uncertain;
-    if (!root.borrowed || !root.generation) return RowResult::refused;
+    if (!root.borrowed || !root.generation || event==RowEvent::switch_child)
+        return RowResult::refused;
     if (root.generation <= retired)
         return event==RowEvent::before_destroy ? RowResult::empty : RowResult::refused;
     if (row.backend && (row.backend!=&b || row.root.generation!=root.generation ||
