@@ -1,5 +1,13 @@
+# Both routes must produce identical Settings output, even across owners.
+set(modules "${MODULE}")
+if(DEFINED PALETTE)
+  if(NOT EXISTS "${PALETTE}")
+    message(FATAL_ERROR "Missing Palette module")
+  endif()
+  list(APPEND modules "${PALETTE}")
+endif()
 execute_process(
-  COMMAND "${HOST}" "${MODULE}"
+  COMMAND "${HOST}" ${modules}
   RESULT_VARIABLE result
   OUTPUT_VARIABLE output
 )
